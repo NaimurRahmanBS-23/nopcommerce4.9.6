@@ -1,0 +1,34 @@
+@model PriceRuleModel
+
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="BookingProductConfigId" /></div>
+    <div class="col-md-9"><nop-select asp-for="BookingProductConfigId" asp-items="Model.AvailableConfigs" /><span asp-validation-for="BookingProductConfigId"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Name" /></div>
+    <div class="col-md-9"><nop-editor asp-for="Name" asp-required="true" /><span asp-validation-for="Name"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="RuleTypeId" /></div>
+    <div class="col-md-9"><nop-select asp-for="RuleTypeId" asp-items="Model.AvailableRuleTypes" /><span asp-validation-for="RuleTypeId"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Value" /></div>
+    <div class="col-md-9"><nop-editor asp-for="Value" /><span asp-validation-for="Value"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="MinDuration" /></div>
+    <div class="col-md-9"><nop-editor asp-for="MinDuration" /><span asp-validation-for="MinDuration"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="DayOfWeek" /></div>
+    <div class="col-md-9"><nop-editor asp-for="DayOfWeek" /><span asp-validation-for="DayOfWeek"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="DisplayOrder" /></div>
+    <div class="col-md-9"><nop-editor asp-for="DisplayOrder" /><span asp-validation-for="DisplayOrder"></span></div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Active" /></div>
+    <div class="col-md-9"><nop-editor asp-for="Active" /><span asp-validation-for="Active"></span></div>
+</div>

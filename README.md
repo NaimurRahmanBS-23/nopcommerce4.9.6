@@ -1,0 +1,1 @@
+# nopCommerce-release-4.90.6

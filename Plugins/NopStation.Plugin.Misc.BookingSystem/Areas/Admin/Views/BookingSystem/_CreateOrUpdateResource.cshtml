@@ -1,0 +1,51 @@
+@model ResourceModel
+
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Name" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Name" asp-required="true" />
+        <span asp-validation-for="Name"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="ResourceTypeId" /></div>
+    <div class="col-md-9">
+        <nop-select asp-for="ResourceTypeId" asp-items="Model.AvailableResourceTypes" />
+        <span asp-validation-for="ResourceTypeId"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Capacity" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Capacity" />
+        <span asp-validation-for="Capacity"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Sku" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Sku" />
+        <span asp-validation-for="Sku"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Location" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Location" />
+        <span asp-validation-for="Location"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="ExternalICalUrl" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="ExternalICalUrl" />
+        <span asp-validation-for="ExternalICalUrl"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Active" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Active" />
+        <span asp-validation-for="Active"></span>
+    </div>
+</div>

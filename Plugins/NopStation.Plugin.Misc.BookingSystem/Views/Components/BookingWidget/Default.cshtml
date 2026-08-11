@@ -1,0 +1,814 @@
+@using NopStation.Plugin.Misc.BookingSystem.Models
+@using System.Globalization
+@model BookingWidgetModel
+
+@{
+    var waitlistEnabled = Model.WaitlistEnabled.ToString().ToLowerInvariant();
+    var minDuration = Model.MinDuration > 0 ? Model.MinDuration : 1;
+    var maxDuration = Model.MaxDuration > 0 ? Model.MaxDuration : minDuration;
+    var slotLength = Model.SlotLengthMinutes > 0 ? Model.SlotLengthMinutes : 60;
+    var usesTimeSlotsJs = Model.UsesTimeSlots.ToString().ToLowerInvariant();
+    var heading = Model.UsesTimeSlots ? "Choose date & time" : "Choose your dates";
+    var sub = Model.UsesTimeSlots
+        ? "Select a day, then pick an available hour."
+        : "Select check-in and check-out on the calendar.";
+}
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,560;9..144,650&display=swap" />
+
+<style>
+    .booking-cal {
+        --bc-ink: #1c1917;
+        --bc-muted: #78716c;
+        --bc-line: #e7e5e4;
+        --bc-soft: #fafaf9;
+        --bc-panel: #ffffff;
+        --bc-accent: #0f766e;
+        --bc-accent-soft: #ccfbf1;
+        --bc-accent-hover: #0d9488;
+        --bc-warn: #b45309;
+        --bc-danger: #b91c1c;
+        --bc-radius: 14px;
+        font-family: "DM Sans", system-ui, sans-serif;
+        color: var(--bc-ink);
+        background: linear-gradient(165deg, #fafaf9 0%, #f5f5f4 55%, #f0fdfa 100%);
+        border: 1px solid var(--bc-line);
+        border-radius: calc(var(--bc-radius) + 4px);
+        padding: 1.1rem 1.15rem 1.25rem;
+        margin: 0 0 1.25rem;
+        box-shadow: 0 10px 30px rgba(28, 25, 23, 0.06);
+        position: relative;
+        overflow: hidden;
+    }
+    .booking-cal::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 100%;
+        height: 3px;
+        background: linear-gradient(90deg, var(--bc-accent), #5eead4 55%, transparent);
+    }
+    .booking-cal * { box-sizing: border-box; }
+    .booking-cal__head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 0.95rem;
+    }
+    .booking-cal__title {
+        font-family: "Fraunces", Georgia, serif;
+        font-size: 1.35rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        margin: 0;
+        line-height: 1.2;
+    }
+    .booking-cal__sub {
+        margin: 0.25rem 0 0;
+        color: var(--bc-muted);
+        font-size: 0.875rem;
+    }
+    .booking-cal__chip {
+        flex-shrink: 0;
+        font-size: 0.7rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 0.35rem 0.55rem;
+        border-radius: 999px;
+        background: var(--bc-accent-soft);
+        color: var(--bc-accent);
+    }
+    .booking-cal__layout {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    @@media (min-width: 520px) {
+        .booking-cal__layout.is-timed {
+            grid-template-columns: 1.05fr 0.95fr;
+            align-items: start;
+        }
+    }
+    .booking-cal__panel {
+        background: var(--bc-panel);
+        border: 1px solid var(--bc-line);
+        border-radius: var(--bc-radius);
+        padding: 0.85rem;
+    }
+    .booking-cal__nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.65rem;
+    }
+    .booking-cal__month {
+        font-weight: 600;
+        font-size: 0.95rem;
+    }
+    .booking-cal__nav button {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 10px;
+        border: 1px solid var(--bc-line);
+        background: var(--bc-soft);
+        color: var(--bc-ink);
+        cursor: pointer;
+        transition: background .15s ease, border-color .15s ease, transform .12s ease;
+    }
+    .booking-cal__nav button:hover {
+        background: var(--bc-accent-soft);
+        border-color: #99f6e4;
+        transform: translateY(-1px);
+    }
+    .booking-cal__dow {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 2px;
+        margin-bottom: 0.25rem;
+    }
+    .booking-cal__dow span {
+        text-align: center;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: var(--bc-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.2rem 0;
+    }
+    .booking-cal__grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 3px;
+    }
+    .booking-cal__day {
+        aspect-ratio: 1;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--bc-ink);
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background .12s ease, color .12s ease, box-shadow .12s ease;
+        position: relative;
+    }
+    .booking-cal__day:hover:not(:disabled):not(.is-empty) {
+        background: var(--bc-soft);
+    }
+    .booking-cal__day.is-empty { cursor: default; visibility: hidden; }
+    .booking-cal__day:disabled {
+        color: #d6d3d1;
+        cursor: not-allowed;
+    }
+    .booking-cal__day.is-today::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: 4px;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--bc-accent);
+        transform: translateX(-50%);
+    }
+    .booking-cal__day.is-selected {
+        background: var(--bc-accent);
+        color: #fff;
+        font-weight: 700;
+        box-shadow: 0 6px 14px rgba(15, 118, 110, 0.28);
+    }
+    .booking-cal__day.is-selected.is-today::after { background: #fff; }
+    .booking-cal__day.is-in-range {
+        background: var(--bc-accent-soft);
+        color: var(--bc-accent);
+        border-radius: 0;
+    }
+    .booking-cal__day.is-range-start,
+    .booking-cal__day.is-range-end {
+        background: var(--bc-accent);
+        color: #fff;
+        border-radius: 10px;
+        font-weight: 700;
+    }
+    .booking-cal__times-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.55rem;
+    }
+    .booking-cal__times-head strong {
+        font-size: 0.9rem;
+    }
+    .booking-cal__times-status {
+        font-size: 0.75rem;
+        color: var(--bc-muted);
+        text-align: right;
+    }
+    .booking-cal__times {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.4rem;
+        max-height: 16.5rem;
+        overflow: auto;
+        padding-right: 2px;
+    }
+    @@media (min-width: 380px) {
+        .booking-cal__times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .booking-cal__slot {
+        border: 1px solid var(--bc-line);
+        background: var(--bc-soft);
+        border-radius: 10px;
+        padding: 0.55rem 0.35rem;
+        font: inherit;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--bc-ink);
+        cursor: pointer;
+        transition: all .14s ease;
+    }
+    .booking-cal__slot:hover {
+        border-color: #99f6e4;
+        background: #fff;
+        transform: translateY(-1px);
+    }
+    .booking-cal__slot.is-active {
+        background: var(--bc-accent);
+        border-color: var(--bc-accent);
+        color: #fff;
+        box-shadow: 0 6px 14px rgba(15, 118, 110, 0.25);
+    }
+    .booking-cal__duration {
+        margin-top: 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+    .booking-cal__duration label {
+        font-size: 0.8rem;
+        color: var(--bc-muted);
+        font-weight: 500;
+    }
+    .booking-cal__duration select {
+        border: 1px solid var(--bc-line);
+        border-radius: 10px;
+        padding: 0.4rem 0.55rem;
+        font: inherit;
+        background: #fff;
+    }
+    .booking-cal__summary {
+        margin-top: 0.85rem;
+        padding: 0.75rem 0.85rem;
+        border-radius: 12px;
+        background: rgba(15, 118, 110, 0.06);
+        border: 1px dashed #99f6e4;
+        font-size: 0.875rem;
+        display: none;
+    }
+    .booking-cal__summary.is-visible { display: block; }
+    .booking-cal__summary strong { color: var(--bc-accent); }
+    .booking-cal__addons {
+        margin-top: 0.85rem;
+    }
+    .booking-cal__addons-title {
+        font-size: 0.8rem;
+        font-weight: 600;
+        margin: 0 0 0.45rem;
+        color: var(--bc-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .booking-cal__addon {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.55rem 0.65rem;
+        border: 1px solid var(--bc-line);
+        border-radius: 10px;
+        background: #fff;
+        margin-bottom: 0.35rem;
+        cursor: pointer;
+    }
+    .booking-cal__addon input { margin-right: 0.45rem; }
+    .booking-cal__addon-price {
+        font-weight: 600;
+        color: var(--bc-accent);
+        white-space: nowrap;
+    }
+    .booking-cal__footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-top: 1rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid var(--bc-line);
+        flex-wrap: wrap;
+    }
+    .booking-cal__price-label {
+        font-size: 0.75rem;
+        color: var(--bc-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        font-weight: 600;
+    }
+    .booking-cal__price {
+        font-family: "Fraunces", Georgia, serif;
+        font-size: 1.55rem;
+        font-weight: 650;
+        color: var(--bc-ink);
+        line-height: 1;
+        margin-top: 0.15rem;
+    }
+    .booking-cal__book {
+        border: 0;
+        border-radius: 12px;
+        background: var(--bc-accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        padding: 0.8rem 1.25rem;
+        cursor: pointer;
+        min-width: 10.5rem;
+        transition: background .15s ease, transform .12s ease, box-shadow .15s ease;
+        box-shadow: 0 8px 18px rgba(15, 118, 110, 0.25);
+    }
+    .booking-cal__book:hover {
+        background: var(--bc-accent-hover);
+        transform: translateY(-1px);
+    }
+    .booking-cal__book:disabled {
+        opacity: 0.65;
+        cursor: wait;
+        transform: none;
+    }
+    .booking-cal__error {
+        color: var(--bc-danger);
+        font-size: 0.82rem;
+        margin-top: 0.55rem;
+        display: none;
+    }
+    .booking-cal__waitlist {
+        display: none;
+        width: 100%;
+        margin-top: 0.55rem;
+        border: 1px solid #fcd34d;
+        background: #fffbeb;
+        color: var(--bc-warn);
+        border-radius: 12px;
+        padding: 0.7rem 1rem;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    /* Hide default nopCommerce purchase chrome — Book Now replaces it */
+    .product-details-page.booking-product-active .rental-attributes,
+    .product-details-page.booking-product-active .add-to-cart,
+    .product-details-page.booking-product-active .overview-buttons,
+    .product-details-page.booking-product-active .add-to-wishlist,
+    .product-details-page.booking-product-active .compare-products,
+    .product-details-page.booking-product-active .email-a-friend,
+    .product-details-page.booking-product-active .availability,
+    .product-details-page.booking-product-active .product-estimate-shipping,
+    .product-details-page.booking-product-active .delivery-info,
+    .overview.booking-product-active .rental-attributes,
+    .overview.booking-product-active .add-to-cart,
+    .overview.booking-product-active .overview-buttons,
+    .overview.booking-product-active .availability,
+    body.booking-product-active .rental-attributes,
+    body.booking-product-active .add-to-cart,
+    body.booking-product-active .overview-buttons,
+    body.booking-product-active .availability {
+        display: none !important;
+    }
+</style>
+
+<div class="booking-cal"
+     id="booking-widget-@Model.ProductId"
+     data-product-id="@Model.ProductId"
+     data-uses-time-slots="@usesTimeSlotsJs"
+     data-waitlist-enabled="@waitlistEnabled"
+     data-min-duration="@minDuration"
+     data-max-duration="@maxDuration"
+     data-slot-length="@slotLength"
+     data-default-duration="@Model.DefaultDurationMinutes"
+     data-base-price="@Model.BasePrice.ToString(CultureInfo.InvariantCulture)">
+    <div class="booking-cal__head">
+        <div>
+            <h3 class="booking-cal__title">@heading</h3>
+            <p class="booking-cal__sub">@sub</p>
+        </div>
+        <span class="booking-cal__chip">@Model.BookingTypeName</span>
+    </div>
+
+    <div class="booking-cal__layout @(Model.UsesTimeSlots ? "is-timed" : "")">
+        <div class="booking-cal__panel">
+            <div class="booking-cal__nav">
+                <button type="button" id="booking-prev-@Model.ProductId" aria-label="Previous month">‹</button>
+                <div class="booking-cal__month" id="booking-month-@Model.ProductId"></div>
+                <button type="button" id="booking-next-@Model.ProductId" aria-label="Next month">›</button>
+            </div>
+            <div class="booking-cal__dow">
+                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+            </div>
+            <div class="booking-cal__grid" id="booking-grid-@Model.ProductId"></div>
+            @if (Model.UsesTimeSlots && maxDuration > minDuration)
+            {
+                <div class="booking-cal__duration">
+                    <label for="booking-duration-@Model.ProductId">Duration</label>
+                    <select id="booking-duration-@Model.ProductId">
+                        @for (var h = minDuration; h <= maxDuration; h++)
+                        {
+                            <option value="@h">@h @(h == 1 ? "hour" : "hours")</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (Model.UsesTimeSlots)
+        {
+            <div class="booking-cal__panel">
+                <div class="booking-cal__times-head">
+                    <strong>Available times</strong>
+                    <div class="booking-cal__times-status" id="booking-slots-status-@Model.ProductId">Pick a date</div>
+                </div>
+                <div class="booking-cal__times" id="booking-slots-@Model.ProductId"></div>
+                <div class="booking-cal__summary" id="booking-selection-@Model.ProductId"></div>
+            </div>
+        }
+        else
+        {
+            <div class="booking-cal__summary is-visible" id="booking-day-msg-@Model.ProductId">
+                Tap check-in, then check-out.
+            </div>
+        }
+    </div>
+
+    @if (Model.AddonExtras.Any())
+    {
+        <div class="booking-cal__addons" id="booking-addons-@Model.ProductId">
+            <div class="booking-cal__addons-title">Add-ons</div>
+            @foreach (var addon in Model.AddonExtras)
+            {
+                <label class="booking-cal__addon">
+                    <span>
+                        <input type="checkbox" class="booking-addon" value="@addon.Id" />
+                        @addon.Name
+                        <small style="color:var(--bc-muted)">(@addon.BillingTypeName)</small>
+                    </span>
+                    <span class="booking-cal__addon-price">+$@addon.Price.ToString("F2")</span>
+                </label>
+            }
+        </div>
+    }
+
+    <div class="booking-cal__footer">
+        <div>
+            <div class="booking-cal__price-label">Total</div>
+            <div class="booking-cal__price" id="booking-price-@Model.ProductId">$@Model.BasePrice.ToString("F2")</div>
+        </div>
+        <button type="button" class="booking-cal__book" id="booking-submit-@Model.ProductId">Book now</button>
+    </div>
+    <div class="booking-cal__error" id="booking-error-@Model.ProductId"></div>
+    @if (Model.WaitlistEnabled)
+    {
+        <button type="button" class="booking-cal__waitlist" id="booking-waitlist-@Model.ProductId">Join waitlist</button>
+    }
+</div>
+
+<script>
+(function () {
+    var root = document.getElementById('booking-widget-@Model.ProductId');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+
+    // Replace default nop rental + ATC / wishlist / compare so the overview has one booking flow
+    var page = document.querySelector('.product-details-page');
+    if (page) page.classList.add('booking-product-active');
+    var overview = root.closest('.overview') || document.querySelector('.overview');
+    if (overview) overview.classList.add('booking-product-active');
+    document.body.classList.add('booking-product-active');
+
+    var hideSelectors = [
+        '.rental-attributes',
+        '.add-to-cart',
+        '.overview-buttons',
+        '.availability',
+        '.product-estimate-shipping',
+        '.delivery-info'
+    ];
+    hideSelectors.forEach(function (sel) {
+        document.querySelectorAll(sel).forEach(function (el) {
+            el.style.setProperty('display', 'none', 'important');
+            el.setAttribute('aria-hidden', 'true');
+        });
+    });
+
+    var productId = Number(root.dataset.productId);
+    var usesTimeSlots = root.dataset.usesTimeSlots === 'true';
+    var waitlistEnabled = root.dataset.waitlistEnabled === 'true';
+    var slotLength = Number(root.dataset.slotLength || 60);
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    var toKey = function (d) {
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    };
+    var parseKey = function (key) {
+        var p = key.split('-').map(Number);
+        return new Date(p[0], p[1] - 1, p[2]);
+    };
+    var today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    var viewYear = today.getFullYear();
+    var viewMonth = today.getMonth();
+    var state = {
+        selectedDate: '',
+        startDate: '',
+        endDate: '',
+        rangeStart: '',
+        rangeEnd: ''
+    };
+
+    var monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var gridEl = document.getElementById('booking-grid-' + productId);
+    var monthEl = document.getElementById('booking-month-' + productId);
+
+    function selectedAddonIds() {
+        return Array.prototype.slice.call(root.querySelectorAll('.booking-addon:checked')).map(function (el) { return Number(el.value); });
+    }
+
+    function setError(msg) {
+        var el = document.getElementById('booking-error-' + productId);
+        if (!el) return;
+        if (msg) { el.style.display = 'block'; el.textContent = msg; }
+        else { el.style.display = 'none'; el.textContent = ''; }
+    }
+
+    function setWaitlistVisible(show) {
+        var el = document.getElementById('booking-waitlist-' + productId);
+        if (el) el.style.display = (show && waitlistEnabled) ? 'block' : 'none';
+    }
+
+    function recalculatePrice() {
+        if (!state.startDate || !state.endDate) return;
+        fetch('/booking/CalculatePrice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                productId: productId,
+                startDate: state.startDate,
+                endDate: state.endDate,
+                selectedAddonIds: selectedAddonIds(),
+                quantity: 1
+            })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (data.success || data.Success) {
+                var priceEl = document.getElementById('booking-price-' + productId);
+                if (priceEl) priceEl.textContent = data.formattedTotalPrice || data.FormattedTotalPrice || priceEl.textContent;
+            }
+        }).catch(function () { });
+    }
+
+    function renderCalendar() {
+        monthEl.textContent = monthNames[viewMonth] + ' ' + viewYear;
+        gridEl.innerHTML = '';
+        var first = new Date(viewYear, viewMonth, 1);
+        var startPad = first.getDay();
+        var daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+        for (var i = 0; i < startPad; i++) {
+            var empty = document.createElement('button');
+            empty.type = 'button';
+            empty.className = 'booking-cal__day is-empty';
+            empty.disabled = true;
+            gridEl.appendChild(empty);
+        }
+
+        for (var day = 1; day <= daysInMonth; day++) {
+            var date = new Date(viewYear, viewMonth, day);
+            var key = toKey(date);
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'booking-cal__day';
+            btn.textContent = String(day);
+            btn.setAttribute('data-date', key);
+            if (date < today) btn.disabled = true;
+            if (key === toKey(today)) btn.classList.add('is-today');
+
+            if (usesTimeSlots) {
+                if (state.selectedDate === key) btn.classList.add('is-selected');
+            } else {
+                if (state.rangeStart && state.rangeEnd && key > state.rangeStart && key < state.rangeEnd)
+                    btn.classList.add('is-in-range');
+                if (state.rangeStart === key) btn.classList.add('is-range-start', 'is-selected');
+                if (state.rangeEnd === key) btn.classList.add('is-range-end', 'is-selected');
+                if (state.rangeStart === key && !state.rangeEnd) btn.classList.add('is-selected');
+            }
+
+            btn.addEventListener('click', function (ev) {
+                var k = ev.currentTarget.getAttribute('data-date');
+                onDayClick(k);
+            });
+            gridEl.appendChild(btn);
+        }
+    }
+
+    function onDayClick(key) {
+        setError('');
+        if (usesTimeSlots) {
+            state.selectedDate = key;
+            state.startDate = '';
+            state.endDate = '';
+            renderCalendar();
+            loadSlots();
+            return;
+        }
+
+        // Day-based range: first click = check-in, second = check-out
+        if (!state.rangeStart || (state.rangeStart && state.rangeEnd)) {
+            state.rangeStart = key;
+            state.rangeEnd = '';
+            state.startDate = '';
+            state.endDate = '';
+            updateDayMsg('Check-in ' + formatNice(key) + ' — now pick check-out.');
+            renderCalendar();
+            return;
+        }
+
+        if (key <= state.rangeStart) {
+            state.rangeStart = key;
+            state.rangeEnd = '';
+            updateDayMsg('Check-in ' + formatNice(key) + ' — now pick check-out.');
+            renderCalendar();
+            return;
+        }
+
+        state.rangeEnd = key;
+        state.startDate = state.rangeStart + 'T00:00:00';
+        state.endDate = state.rangeEnd + 'T00:00:00';
+        renderCalendar();
+        fetch('/booking/availability?productId=' + productId
+            + '&startDate=' + encodeURIComponent(state.rangeStart)
+            + '&endDate=' + encodeURIComponent(state.rangeEnd))
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var slots = data.slots || [];
+                setWaitlistVisible(!slots.length);
+                updateDayMsg(slots.length
+                    ? ('Stay: <strong>' + formatNice(state.rangeStart) + '</strong> → <strong>' + formatNice(state.rangeEnd) + '</strong>')
+                    : 'Those dates are not available. Try another range.');
+            }).catch(function () { });
+        recalculatePrice();
+    }
+
+    function formatNice(key) {
+        var d = parseKey(key);
+        return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+
+    function updateDayMsg(html) {
+        var el = document.getElementById('booking-day-msg-' + productId);
+        if (!el) return;
+        el.classList.add('is-visible');
+        el.innerHTML = html;
+    }
+
+    function loadSlots() {
+        var status = document.getElementById('booking-slots-status-' + productId);
+        var list = document.getElementById('booking-slots-' + productId);
+        var selection = document.getElementById('booking-selection-' + productId);
+        var durationEl = document.getElementById('booking-duration-' + productId);
+
+        if (!state.selectedDate) {
+            status.textContent = 'Pick a date';
+            list.innerHTML = '';
+            selection.classList.remove('is-visible');
+            return;
+        }
+
+        var durationHours = durationEl ? Number(durationEl.value || 1) : 1;
+        var durationMinutes = Math.max(slotLength, durationHours * 60);
+        var start = state.selectedDate;
+        var endObj = parseKey(state.selectedDate);
+        endObj.setDate(endObj.getDate() + 1);
+        var end = toKey(endObj);
+
+        status.textContent = 'Loading…';
+        list.innerHTML = '';
+        selection.classList.remove('is-visible');
+        state.startDate = '';
+        state.endDate = '';
+
+        fetch('/booking/availability?productId=' + productId
+            + '&startDate=' + encodeURIComponent(start)
+            + '&endDate=' + encodeURIComponent(end)
+            + '&durationMinutes=' + durationMinutes)
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var slots = data.slots || [];
+                setWaitlistVisible(!slots.length);
+                if (!slots.length) {
+                    status.textContent = 'No times — try another day';
+                    return;
+                }
+                status.textContent = slots.length + ' open';
+                slots.forEach(function (slot) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'booking-cal__slot';
+                    btn.textContent = slot.label;
+                    btn.addEventListener('click', function () {
+                        Array.prototype.forEach.call(list.querySelectorAll('.booking-cal__slot'), function (b) {
+                            b.classList.remove('is-active');
+                        });
+                        btn.classList.add('is-active');
+                        state.startDate = slot.value;
+                        state.endDate = slot.endValue || slot.value;
+                        selection.classList.add('is-visible');
+                        selection.innerHTML = 'Selected <strong>' + formatNice(state.selectedDate) + '</strong> at <strong>' +
+                            slot.label + (slot.endLabel ? (' – ' + slot.endLabel) : '') + '</strong>';
+                        recalculatePrice();
+                    });
+                    list.appendChild(btn);
+                });
+            })
+            .catch(function () {
+                status.textContent = 'Could not load times';
+                setWaitlistVisible(true);
+            });
+    }
+
+    function bookNow() {
+        if (!state.startDate || !state.endDate) {
+            setError(usesTimeSlots ? 'Please pick a date and a time.' : 'Please pick check-in and check-out.');
+            return;
+        }
+        var btn = document.getElementById('booking-submit-' + productId);
+        btn.disabled = true;
+        var original = btn.textContent;
+        btn.textContent = 'Booking…';
+        setError('');
+        fetch('/booking/AddToCart', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                productId: productId,
+                startDate: state.startDate,
+                endDate: state.endDate,
+                selectedAddonIds: selectedAddonIds(),
+                quantity: 1
+            })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            btn.disabled = false;
+            btn.textContent = original;
+            if (data.success || data.Success) {
+                window.location.href = data.redirectUrl || data.RedirectUrl || '/cart';
+            } else {
+                setError(data.message || data.Message || 'Could not add booking to cart.');
+            }
+        }).catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = original;
+            setError(err.message || 'Request failed');
+        });
+    }
+
+    document.getElementById('booking-prev-' + productId).addEventListener('click', function () {
+        viewMonth -= 1;
+        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+        renderCalendar();
+    });
+    document.getElementById('booking-next-' + productId).addEventListener('click', function () {
+        viewMonth += 1;
+        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+        renderCalendar();
+    });
+
+    var durationEl = document.getElementById('booking-duration-' + productId);
+    if (durationEl) durationEl.addEventListener('change', loadSlots);
+
+    root.querySelectorAll('.booking-addon').forEach(function (el) {
+        el.addEventListener('change', recalculatePrice);
+    });
+    document.getElementById('booking-submit-' + productId).addEventListener('click', bookNow);
+
+    var waitlistBtn = document.getElementById('booking-waitlist-' + productId);
+    if (waitlistBtn) {
+        waitlistBtn.addEventListener('click', function () {
+            var requested = state.startDate || (state.selectedDate + 'T09:00:00');
+            fetch('/booking/JoinWaitlist?productId=' + productId + '&requestedStart=' + encodeURIComponent(requested), { method: 'POST' })
+                .then(function (r) { return r.json(); })
+                .then(function (data) { alert(data.message || data.Message || 'Done'); });
+        });
+    }
+
+    renderCalendar();
+})();
+</script>

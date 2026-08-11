@@ -1,0 +1,126 @@
+@model ScanModel
+@{
+    Layout = "_AdminLayout";
+    NopHtml.SetActiveMenuItemSystemName("BookingSystem.Scan");
+    ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.Menu.Scan").Text;
+}
+
+<div class="content-header">
+    <h1><i class="fas fa-qrcode"></i> Mobile QR & Photo Inspection Scanner</h1>
+</div>
+
+<section class="content">
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-md-6">
+                <div class="card card-primary card-outline">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-camera"></i> Live Camera Scanner</h3>
+                    </div>
+                    <div class="card-body text-center">
+                        <div id="qr-reader" style="width: 100%; max-width: 400px; margin: 0 auto;"></div>
+                        <div class="mt-3">
+                            <label>Or enter/scan pass code manually:</label>
+                            <div class="input-group">
+                                <input type="text" id="manual-qr-input" class="form-control" placeholder="e.g. 5d9f...:a1b2..." />
+                                <div class="input-group-append">
+                                    <button type="button" id="btn-validate" class="btn btn-primary"><i class="fas fa-search"></i> Validate Pass</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="card card-success card-outline">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-clipboard-check"></i> Pass Inspection & Status</h3>
+                    </div>
+                    <div class="card-body">
+                        <div id="scan-result-container" class="alert alert-secondary text-center">
+                            Scan or enter a pass code to begin pickup/return inspection.
+                        </div>
+
+                        <div id="inspection-action-panel" style="display:none;">
+                            <h5><i class="fas fa-camera-retro"></i> Attach Pre/Post Rental Condition Photos</h5>
+                            <div class="form-group">
+                                <input type="file" id="inspection-photo-input" accept="image/*" capture="environment" multiple class="form-control-file" />
+                            </div>
+                            <div id="photo-preview-grid" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+                            <div class="d-grid gap-2">
+                                <button type="button" id="btn-confirm-pickup" class="btn btn-success btn-block btn-lg"><i class="fas fa-key"></i> Confirm Pickup / Check-In</button>
+                                <button type="button" id="btn-confirm-return" class="btn btn-info btn-block btn-lg"><i class="fas fa-undo"></i> Confirm Return / Inspection Complete</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const resultContainer = document.getElementById("scan-result-container");
+        const actionPanel = document.getElementById("inspection-action-panel");
+        let currentPassData = null;
+
+        function validatePayload(payload) {
+            const tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            const headers = { 'Content-Type': 'application/json' };
+            if (tokenInput && tokenInput.value) {
+                headers['RequestVerificationToken'] = tokenInput.value;
+            }
+
+            fetch('/Admin/BookingSystem/ValidateScan', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({ scannedPayload: payload || '' })
+            })
+            .then(async res => {
+                const text = await res.text();
+                try {
+                    return JSON.parse(text);
+                } catch {
+                    return { success: false, message: res.ok ? 'Unexpected response' : ('HTTP ' + res.status) };
+                }
+            })
+            .then(data => {
+                if (data.success) {
+                    currentPassData = data;
+                    resultContainer.className = "alert alert-success";
+                    resultContainer.innerHTML = `<h4><i class="fas fa-check-circle"></i> VALID PASS</h4>
+                        <p><strong>Status:</strong> ${data.passStatus}</p>
+                        <p><strong>Item ID:</strong> ${data.orderItemId}</p>`;
+                    actionPanel.style.display = "block";
+                } else {
+                    currentPassData = null;
+                    resultContainer.className = "alert alert-danger";
+                    resultContainer.innerHTML = `<h4><i class="fas fa-times-circle"></i> INVALID PASS</h4><p>${data.message || 'Invalid'}</p>`;
+                    actionPanel.style.display = "none";
+                }
+            })
+            .catch(err => {
+                currentPassData = null;
+                resultContainer.className = "alert alert-danger";
+                resultContainer.innerHTML = `<h4><i class="fas fa-times-circle"></i> INVALID PASS</h4><p>${err.message || 'Request failed'}</p>`;
+                actionPanel.style.display = "none";
+            });
+        }
+
+        document.getElementById("btn-validate").addEventListener("click", function () {
+            const payload = document.getElementById("manual-qr-input").value;
+            validatePayload(payload);
+        });
+
+        if (typeof Html5QrcodeScanner !== "undefined") {
+            const html5QrcodeScanner = new Html5QrcodeScanner("qr-reader", { fps: 10, qrbox: 250 });
+            html5QrcodeScanner.render(function (decodedText) {
+                validatePayload(decodedText);
+            });
+        }
+    });
+</script>

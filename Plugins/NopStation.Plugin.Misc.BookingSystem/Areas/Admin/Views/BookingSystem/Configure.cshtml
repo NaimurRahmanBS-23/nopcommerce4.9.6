@@ -1,0 +1,147 @@
+@model ConfigurationModel
+@{
+    Layout = "_AdminLayout";
+    NopHtml.SetActiveMenuItemSystemName("BookingSystem.Configure");
+    ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.Configuration.Title").Text;
+}
+
+<form asp-controller="BookingSystemAdmin" asp-action="Configure" method="post">
+    <div class="content-header clearfix">
+        <h1 class="float-left">
+            @T("NopStation.Plugins.BookingSystem.Admin.Configuration.Title")
+        </h1>
+        <div class="float-right">
+            <button type="submit" name="save" class="btn btn-primary">
+                <i class="far fa-save"></i>
+                @T("Admin.Common.Save")
+            </button>
+        </div>
+    </div>
+
+    <section class="content">
+        <div class="container-fluid">
+            <div class="form-horizontal">
+                <div asp-validation-summary="All"></div>
+                <div class="cards-group">
+                    <div class="card card-default">
+                        <div class="card-header">
+                            @T("NopStation.Plugins.BookingSystem.Admin.Configuration.GeneralSettings")
+                        </div>
+                        <div class="card-body">
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="EnablePlugin" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="EnablePlugin" />
+                                    <span asp-validation-for="EnablePlugin"></span>
+                                </div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="UnpaidOrderHoldMinutes" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="UnpaidOrderHoldMinutes" />
+                                    <span asp-validation-for="UnpaidOrderHoldMinutes"></span>
+                                </div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="EnableCustomerSelfReschedule" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="EnableCustomerSelfReschedule" />
+                                    <span asp-validation-for="EnableCustomerSelfReschedule"></span>
+                                </div>
+                            </div>
+                            <nop-nested-setting asp-for="EnableCustomerSelfReschedule">
+                                <div class="form-group row">
+                                    <div class="col-md-3">
+                                        <nop-label asp-for="RescheduleCutoffHours" />
+                                    </div>
+                                    <div class="col-md-9">
+                                        <nop-editor asp-for="RescheduleCutoffHours" />
+                                        <span asp-validation-for="RescheduleCutoffHours"></span>
+                                    </div>
+                                </div>
+                            </nop-nested-setting>
+                        </div>
+                    </div>
+
+                    <div class="card card-default">
+                        <div class="card-header">
+                            @T("NopStation.Plugins.BookingSystem.Admin.Configuration.WaitlistSettings")
+                        </div>
+                        <div class="card-body">
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="EnableWaitlist" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="EnableWaitlist" />
+                                    <span asp-validation-for="EnableWaitlist"></span>
+                                </div>
+                            </div>
+                            <nop-nested-setting asp-for="EnableWaitlist">
+                                <div class="form-group row">
+                                    <div class="col-md-3">
+                                        <nop-label asp-for="MaxWaitlistEntriesPerSlot" />
+                                    </div>
+                                    <div class="col-md-9">
+                                        <nop-editor asp-for="MaxWaitlistEntriesPerSlot" />
+                                        <span asp-validation-for="MaxWaitlistEntriesPerSlot"></span>
+                                    </div>
+                                </div>
+                                <div class="form-group row">
+                                    <div class="col-md-3">
+                                        <nop-label asp-for="WaitlistNotificationTimeoutMinutes" />
+                                    </div>
+                                    <div class="col-md-9">
+                                        <nop-editor asp-for="WaitlistNotificationTimeoutMinutes" />
+                                        <span asp-validation-for="WaitlistNotificationTimeoutMinutes"></span>
+                                    </div>
+                                </div>
+                                <div class="form-group row">
+                                    <div class="col-md-3">
+                                        <nop-label asp-for="AutoPromoteOnCancellation" />
+                                    </div>
+                                    <div class="col-md-9">
+                                        <nop-editor asp-for="AutoPromoteOnCancellation" />
+                                        <span asp-validation-for="AutoPromoteOnCancellation"></span>
+                                    </div>
+                                </div>
+                            </nop-nested-setting>
+                        </div>
+                    </div>
+
+                    <div class="card card-default">
+                        <div class="card-header">
+                            @T("NopStation.Plugins.BookingSystem.Admin.Configuration.QRSettings")
+                        </div>
+                        <div class="card-body">
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="QRCodeSecretKey" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="QRCodeSecretKey" />
+                                    <span asp-validation-for="QRCodeSecretKey"></span>
+                                </div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="AllowedScannerRoles" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="AllowedScannerRoles" />
+                                    <span asp-validation-for="AllowedScannerRoles"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</form>

@@ -1,0 +1,47 @@
+@using NopStation.Plugin.Misc.BookingSystem.Models
+@model CustomerBookingListModel
+@{
+    Layout = "_ColumnsTwo";
+}
+
+<div class="page account-page my-bookings-page">
+    <div class="page-title">
+        <h1>My Bookings & Rental Digital Passes</h1>
+    </div>
+    <div class="page-body">
+        @if (Model.Bookings.Any())
+        {
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Item</th>
+                            <th>Dates</th>
+                            <th>Status</th>
+                            <th>Pass</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model.Bookings)
+                        {
+                            <tr>
+                                <td>@item.ProductName</td>
+                                <td>@item.StartDateTimeUtc.ToString("g") - @item.EndDateTimeUtc.ToString("g")</td>
+                                <td>@item.BookingStatus</td>
+                                <td>
+                                    <a href="/booking/pass/@item.PassGuid" class="btn btn-outline-primary btn-sm">
+                                        <i class="fas fa-qrcode"></i> View Mobile Pass
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <div class="no-data">You have no active bookings.</div>
+        }
+    </div>
+</div>

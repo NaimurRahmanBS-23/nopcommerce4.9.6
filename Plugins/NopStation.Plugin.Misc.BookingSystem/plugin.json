@@ -1,0 +1,14 @@
+{
+  "Group": "Nop-Station",
+  "FriendlyName": "Nop-Station Booking, Rental & Appointment System",
+  "SystemName": "NopStation.Plugin.Misc.BookingSystem",
+  "Version": "4.90.1.0",
+  "SupportedVersions": [ "4.90" ],
+  "Author": "Nop-Station Team",
+  "DisplayOrder": 1,
+  "FileName": "NopStation.Plugin.Misc.BookingSystem.dll",
+  "Description": "Unified booking, rental, appointment, accommodation and event-ticketing engine with smart slot waitlist, dynamic pricing and mobile QR check-in/return scanning.",
+  "DependsOnSystemNames": [
+    "NopStation.Core"
+  ]
+}

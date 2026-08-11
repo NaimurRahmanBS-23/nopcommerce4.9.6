@@ -1,0 +1,14 @@
+using System;
+using System.Security.Cryptography;
+using System.Text;
+var passGuid = "e2epassguid000000000000000000001";
+var detailsId = "3";
+var secret = "booking-secret-2024";
+var raw = $"{passGuid}|{detailsId}";
+using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+var hash = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+Console.WriteLine(hash);
+var revokedGuid = "e2epassguidrevoked00000000000002";
+var raw2 = $"{revokedGuid}|{detailsId}";
+var hash2 = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(raw2))).ToLowerInvariant();
+Console.WriteLine(hash2);

@@ -1,0 +1,85 @@
+using NopStation.Plugin.Misc.BookingSystem.Domains;
+
+namespace NopStation.Plugin.Misc.BookingSystem.Services;
+
+/// <summary>
+/// Service interface for booking product configurations, resource availability, and dynamic pricing
+/// </summary>
+public interface IBookingService
+{
+    #region BookingProductConfig
+
+    Task<BookingProductConfig> GetBookingProductConfigByProductIdAsync(int productId);
+    Task<BookingProductConfig> GetBookingProductConfigByIdAsync(int id);
+    Task<IList<BookingProductConfig>> GetAllBookingProductConfigsAsync();
+    Task InsertBookingProductConfigAsync(BookingProductConfig config);
+    Task UpdateBookingProductConfigAsync(BookingProductConfig config);
+    Task DeleteBookingProductConfigAsync(BookingProductConfig config);
+
+    #endregion
+
+    #region Resources
+
+    Task<IList<BookingResource>> GetAllResourcesAsync();
+    Task<BookingResource> GetResourceByIdAsync(int id);
+    Task InsertResourceAsync(BookingResource resource);
+    Task UpdateResourceAsync(BookingResource resource);
+    Task DeleteResourceAsync(BookingResource resource);
+
+    Task<IList<BookingResourceMapping>> GetResourceMappingsByConfigIdAsync(int configId);
+    Task InsertResourceMappingAsync(BookingResourceMapping mapping);
+    Task DeleteResourceMappingAsync(BookingResourceMapping mapping);
+
+    Task<IList<ResourceSchedule>> GetResourceSchedulesByResourceIdAsync(int resourceId);
+    Task InsertResourceScheduleAsync(ResourceSchedule schedule);
+    Task UpdateResourceScheduleAsync(ResourceSchedule schedule);
+    Task DeleteResourceScheduleAsync(ResourceSchedule schedule);
+
+    #endregion
+
+    #region Price Rules & Add-on Extras
+
+    Task<IList<BookingPriceRule>> GetPriceRulesByConfigIdAsync(int configId);
+    Task<IList<BookingPriceRule>> GetAllPriceRulesAsync(int? configId = null);
+    Task<BookingPriceRule> GetPriceRuleByIdAsync(int id);
+    Task InsertPriceRuleAsync(BookingPriceRule rule);
+    Task UpdatePriceRuleAsync(BookingPriceRule rule);
+    Task DeletePriceRuleAsync(BookingPriceRule rule);
+
+    Task<IList<BookingAddonExtra>> GetAddonExtrasByConfigIdAsync(int configId);
+    Task<IList<BookingAddonExtra>> GetAllAddonExtrasAsync(int? configId = null);
+    Task<BookingAddonExtra> GetAddonExtraByIdAsync(int id);
+    Task InsertAddonExtraAsync(BookingAddonExtra addon);
+    Task UpdateAddonExtraAsync(BookingAddonExtra addon);
+    Task DeleteAddonExtraAsync(BookingAddonExtra addon);
+
+    #endregion
+
+    #region Availability & Pricing Engine
+
+    /// <summary>
+    /// Calculates available time slots for a product within a given date range
+    /// </summary>
+    Task<IList<DateTime>> GetAvailableSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc);
+
+    /// <summary>
+    /// Checks whether a specific start and end time slot is available
+    /// </summary>
+    Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1);
+
+    /// <summary>
+    /// Calculates total booking price incorporating base product price, surge rates, last-minute flash discounts, duration tiers, and add-on extras
+    /// </summary>
+    Task<decimal> CalculateBookingPriceAsync(int productId, DateTime startUtc, DateTime endUtc, List<int> selectedAddonIds, int quantity = 1);
+
+    #endregion
+
+    #region Booking Order Items
+
+    Task<BookingOrderItemDetails> GetBookingOrderItemDetailsByOrderItemIdAsync(int orderItemId);
+    Task<IList<BookingOrderItemDetails>> GetAllBookingOrderItemsAsync(int? configId = null, DateTime? fromUtc = null, DateTime? toUtc = null, BookingStatus? status = null);
+    Task InsertBookingOrderItemDetailsAsync(BookingOrderItemDetails details);
+    Task UpdateBookingOrderItemDetailsAsync(BookingOrderItemDetails details);
+
+    #endregion
+}

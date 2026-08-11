@@ -1,0 +1,108 @@
+@model ProductConfigModel
+
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="ProductId" /></div>
+    <div class="col-md-9">
+        <nop-select asp-for="ProductId" asp-items="Model.AvailableProducts" />
+        <span asp-validation-for="ProductId"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="BookingTypeId" /></div>
+    <div class="col-md-9">
+        <nop-select asp-for="BookingTypeId" asp-items="Model.AvailableBookingTypes" />
+        <span asp-validation-for="BookingTypeId"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.BookingTypeId.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="SelectedResourceIds" /></div>
+    <div class="col-md-9">
+        <nop-select asp-for="SelectedResourceIds" asp-items="Model.AvailableResources" asp-multiple="true" />
+        <script>
+            $(function () {
+                $('#@Html.IdFor(model => model.SelectedResourceIds)').select2({
+                    closeOnSelect: false,
+                    width: '100%'
+                });
+            });
+        </script>
+        <span asp-validation-for="SelectedResourceIds"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceIds.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="MinDuration" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="MinDuration" />
+        <span asp-validation-for="MinDuration"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.MinDuration.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="MaxDuration" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="MaxDuration" />
+        <span asp-validation-for="MaxDuration"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.MaxDuration.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="LeadTimeHours" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="LeadTimeHours" />
+        <span asp-validation-for="LeadTimeHours"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="BufferTimeMinutes" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="BufferTimeMinutes" />
+        <span asp-validation-for="BufferTimeMinutes"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="SlotLengthMinutes" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="SlotLengthMinutes" />
+        <span asp-validation-for="SlotLengthMinutes"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SlotLengthMinutes.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="AvailableQuantity" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="AvailableQuantity" />
+        <span asp-validation-for="AvailableQuantity"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="WaitlistEnabled" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="WaitlistEnabled" />
+        <span asp-validation-for="WaitlistEnabled"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="QRCodePassEnabled" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="QRCodePassEnabled" />
+        <span asp-validation-for="QRCodePassEnabled"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="Enabled" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="Enabled" />
+        <span asp-validation-for="Enabled"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.Enabled.Hint")</em>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="PrepareProductForCheckout" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="PrepareProductForCheckout" />
+        <span asp-validation-for="PrepareProductForCheckout"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.PrepareProductForCheckout.Hint")</em>
+    </div>
+</div>
