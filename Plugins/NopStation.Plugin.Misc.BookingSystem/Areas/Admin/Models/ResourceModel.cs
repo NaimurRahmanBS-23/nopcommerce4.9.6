@@ -47,6 +47,17 @@ public record ResourceModel : BaseNopEntityModel
     public bool Active { get; set; } = true;
 
     public IList<SelectListItem> AvailableResourceTypes { get; set; } = new List<SelectListItem>();
+
+    public IList<WeeklyScheduleRowModel> WeeklyHours { get; set; } = new List<WeeklyScheduleRowModel>();
+}
+
+public record WeeklyScheduleRowModel
+{
+    public int DayOfWeek { get; set; }
+    public string DayName { get; set; }
+    public bool IsOpen { get; set; }
+    public string StartTime { get; set; }
+    public string EndTime { get; set; }
 }
 
 public record ResourceListModel : BasePagedListModel<ResourceModel>

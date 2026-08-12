@@ -21,7 +21,8 @@ public class BookingSystemNameCompatibility : INameCompatibility
         { typeof(BookingWaitlistEntry), "NS_Booking_WaitlistEntry" },
         { typeof(BookingOrderItemDetails), "NS_Booking_OrderItemDetails" },
         { typeof(QRCodePass), "NS_Booking_QRCodePass" },
-        { typeof(ScanLog), "NS_Booking_ScanLog" }
+        { typeof(ScanLog), "NS_Booking_ScanLog" },
+        { typeof(BookingCartHold), "NS_Booking_CartHold" }
     };
 
     public Dictionary<(Type, string), string> ColumnName => new();

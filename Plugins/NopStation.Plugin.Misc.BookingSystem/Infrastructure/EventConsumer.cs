@@ -99,6 +99,15 @@ public class EventConsumer : IConsumer<AdminMenuEvent>
             {
                 Visible = true,
                 IconClass = "far fa-dot-circle",
+                Url = "~/Admin/BookingSystem/Bookings",
+                SystemName = "BookingSystem.Bookings",
+                Title = await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.Menu.Bookings")
+            });
+
+            menu.ChildNodes.Add(new AdminMenuItem
+            {
+                Visible = true,
+                IconClass = "far fa-dot-circle",
                 Url = "~/Admin/BookingSystem/Calendar",
                 SystemName = "BookingSystem.Calendar",
                 Title = await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.Menu.Calendar")

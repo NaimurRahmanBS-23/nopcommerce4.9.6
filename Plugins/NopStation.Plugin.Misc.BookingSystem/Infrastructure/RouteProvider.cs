@@ -52,6 +52,16 @@ public class RouteProvider : IRouteProvider
             name: "NopStation.Plugin.BookingSystem.AddToCart",
             pattern: "booking/AddToCart",
             defaults: new { controller = "BookingPublic", action = "AddToCart" });
+
+        endpointRouteBuilder.MapControllerRoute(
+            name: "NopStation.Plugin.BookingSystem.MonthAvailability",
+            pattern: "booking/month-availability",
+            defaults: new { controller = "BookingPublic", action = "GetMonthAvailability" });
+
+        endpointRouteBuilder.MapControllerRoute(
+            name: "NopStation.Plugin.BookingSystem.Reschedule",
+            pattern: "booking/Reschedule",
+            defaults: new { controller = "BookingPublic", action = "Reschedule" });
     }
 
     public int Priority => 10;

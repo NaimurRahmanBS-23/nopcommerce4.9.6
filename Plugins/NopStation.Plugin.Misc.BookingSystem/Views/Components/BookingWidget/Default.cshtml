@@ -8,10 +8,23 @@
     var maxDuration = Model.MaxDuration > 0 ? Model.MaxDuration : minDuration;
     var slotLength = Model.SlotLengthMinutes > 0 ? Model.SlotLengthMinutes : 60;
     var usesTimeSlotsJs = Model.UsesTimeSlots.ToString().ToLowerInvariant();
-    var heading = Model.UsesTimeSlots ? "Choose date & time" : "Choose your dates";
-    var sub = Model.UsesTimeSlots
-        ? "Select a day, then pick an available hour."
-        : "Select check-in and check-out on the calendar.";
+    var heading = Model.BookingTypeId switch
+    {
+        3 => "Select your stay",
+        1 => "Select rental dates",
+        4 => "Reserve your spot",
+        _ => "Choose date & time"
+    };
+    var sub = Model.BookingTypeId switch
+    {
+        3 => "Tap check-in, then check-out. Open dates are marked.",
+        1 => "Tap pick-up, then return. Open dates are marked.",
+        4 => "Pick a date, a start time, and how many tickets.",
+        _ => "Pick a day, then an available hour."
+    };
+    var qtyLabel = Model.BookingTypeId == 4 ? "Tickets" : Model.BookingTypeId == 3 ? "Guests" : "Quantity";
+    var showQty = Model.BookingTypeId is 3 or 4 || (Model.BookingTypeId == 1 && Model.AvailableQuantity > 1);
+    var maxQty = Math.Max(1, Model.AvailableQuantity);
 }
 
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,560;9..144,650&display=swap" />
@@ -174,13 +187,85 @@
         background: var(--bc-accent);
         transform: translateX(-50%);
     }
+    .booking-cal__day.is-open::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: 5px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #0f766e;
+        transform: translateX(-50%);
+    }
+    .booking-cal__day.is-full {
+        color: #d6d3d1;
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+    }
+    .booking-cal__day.is-booked::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: 5px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #d97706;
+        transform: translateX(-50%);
+    }
+    .booking-cal__legend {
+        display: flex;
+        gap: 0.85rem;
+        margin-top: 0.65rem;
+        font-size: 0.72rem;
+        color: var(--bc-muted);
+    }
+    .booking-cal__legend i {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        margin-right: 0.25rem;
+        background: #0f766e;
+    }
+    .booking-cal__legend i.is-muted { background: #d6d3d1; }
+    .booking-cal__legend i.is-booked { background: #d97706; }
+    .booking-cal__stepper {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-top: 0.85rem;
+        padding: 0.55rem 0.7rem;
+        border: 1px solid var(--bc-line);
+        border-radius: 12px;
+        background: #fff;
+    }
+    .booking-cal__stepper span { font-size: 0.85rem; font-weight: 600; }
+    .booking-cal__stepper button {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 8px;
+        border: 1px solid var(--bc-line);
+        background: var(--bc-soft);
+        cursor: pointer;
+        font-size: 1.1rem;
+        line-height: 1;
+    }
+    .booking-cal__nights {
+        font-size: 0.8rem;
+        color: var(--bc-muted);
+        margin-top: 0.35rem;
+    }
     .booking-cal__day.is-selected {
         background: var(--bc-accent);
         color: #fff;
         font-weight: 700;
         box-shadow: 0 6px 14px rgba(15, 118, 110, 0.28);
     }
-    .booking-cal__day.is-selected.is-today::after { background: #fff; }
+    .booking-cal__day.is-selected.is-today::after,
+    .booking-cal__day.is-selected.is-open::before { background: #fff; }
     .booking-cal__day.is-in-range {
         background: var(--bc-accent-soft);
         color: var(--bc-accent);
@@ -242,6 +327,23 @@
         color: #fff;
         box-shadow: 0 6px 14px rgba(15, 118, 110, 0.25);
     }
+    .booking-cal__slot.is-booked {
+        background: #f5f5f4;
+        border-color: #e7e5e4;
+        color: #a8a29e;
+        cursor: not-allowed;
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+    }
+    .booking-cal__slot small {
+        display: block;
+        font-size: 0.65rem;
+        font-weight: 600;
+        margin-top: 0.12rem;
+        text-decoration: none;
+        color: var(--bc-muted);
+    }
+    .booking-cal__slot.is-booked small { color: #b45309; text-decoration: none; }
     .booking-cal__duration {
         margin-top: 0.75rem;
         display: flex;
@@ -348,6 +450,40 @@
         cursor: wait;
         transform: none;
     }
+    .booking-cal__hold {
+        margin: 0.85rem 0 0;
+        padding: 0.85rem 0.95rem;
+        border-radius: 12px;
+        background: #fff7ed;
+        border: 1px solid #fdba74;
+        border-left: 4px solid #c2410c;
+        color: #1c1917;
+        font-size: 0.86rem;
+        line-height: 1.45;
+        font-weight: 500;
+    }
+    .booking-cal__hold.is-expired {
+        background: #fef2f2;
+        border-color: #fca5a5;
+        border-left-color: #b91c1c;
+    }
+    .booking-cal__hold.is-expired .booking-cal__hold-title,
+    .booking-cal__hold.is-expired strong { color: #991b1b; }
+    .booking-cal__hold-title {
+        display: block;
+        font-weight: 700;
+        color: #9a3412;
+        margin-bottom: 0.2rem;
+        font-size: 0.9rem;
+    }
+    .booking-cal__hold strong { font-weight: 800; color: #9a3412; }
+    .booking-cal__hold-clock {
+        display: inline-block;
+        margin-top: 0.35rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: #c2410c;
+    }
     .booking-cal__error {
         color: var(--bc-danger);
         font-size: 0.82rem;
@@ -369,6 +505,7 @@
     }
     /* Hide default nopCommerce purchase chrome — Book Now replaces it */
     .product-details-page.booking-product-active .rental-attributes,
+    .product-details-page.booking-product-active .rental-price,
     .product-details-page.booking-product-active .add-to-cart,
     .product-details-page.booking-product-active .overview-buttons,
     .product-details-page.booking-product-active .add-to-wishlist,
@@ -378,10 +515,12 @@
     .product-details-page.booking-product-active .product-estimate-shipping,
     .product-details-page.booking-product-active .delivery-info,
     .overview.booking-product-active .rental-attributes,
+    .overview.booking-product-active .rental-price,
     .overview.booking-product-active .add-to-cart,
     .overview.booking-product-active .overview-buttons,
     .overview.booking-product-active .availability,
     body.booking-product-active .rental-attributes,
+    body.booking-product-active .rental-price,
     body.booking-product-active .add-to-cart,
     body.booking-product-active .overview-buttons,
     body.booking-product-active .availability {
@@ -398,7 +537,9 @@
      data-max-duration="@maxDuration"
      data-slot-length="@slotLength"
      data-default-duration="@Model.DefaultDurationMinutes"
-     data-base-price="@Model.BasePrice.ToString(CultureInfo.InvariantCulture)">
+     data-base-price="@Model.BasePrice.ToString(CultureInfo.InvariantCulture)"
+     data-booking-type="@Model.BookingTypeId"
+     data-available-qty="@maxQty">
     <div class="booking-cal__head">
         <div>
             <h3 class="booking-cal__title">@heading</h3>
@@ -418,6 +559,22 @@
                 <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
             </div>
             <div class="booking-cal__grid" id="booking-grid-@Model.ProductId"></div>
+            <div class="booking-cal__legend">
+                <span><i></i> Open</span>
+                <span><i class="is-booked"></i> Booked</span>
+                <span><i class="is-muted"></i> Unavailable</span>
+            </div>
+            @if (showQty)
+            {
+                <div class="booking-cal__stepper">
+                    <span>@qtyLabel</span>
+                    <div>
+                        <button type="button" id="booking-qty-minus-@Model.ProductId">−</button>
+                        <strong id="booking-qty-val-@Model.ProductId">1</strong>
+                        <button type="button" id="booking-qty-plus-@Model.ProductId">+</button>
+                    </div>
+                </div>
+            }
             @if (Model.UsesTimeSlots && maxDuration > minDuration)
             {
                 <div class="booking-cal__duration">
@@ -446,7 +603,7 @@
         else
         {
             <div class="booking-cal__summary is-visible" id="booking-day-msg-@Model.ProductId">
-                Tap check-in, then check-out.
+                @(Model.BookingTypeId == 1 ? "Tap pick-up, then return." : "Tap check-in, then check-out.")
             </div>
         }
     </div>
@@ -474,7 +631,18 @@
             <div class="booking-cal__price-label">Total</div>
             <div class="booking-cal__price" id="booking-price-@Model.ProductId">$@Model.BasePrice.ToString("F2")</div>
         </div>
-        <button type="button" class="booking-cal__book" id="booking-submit-@Model.ProductId">Book now</button>
+        <button type="button" class="booking-cal__book" id="booking-submit-@Model.ProductId">@(Model.HoldStatus == "expired" ? "Book again" : "Book now")</button>
+    </div>
+    <div class="booking-cal__hold@(Model.HoldStatus == "expired" ? " is-expired" : string.Empty)"
+         role="status"
+         data-hold-status="@Model.HoldStatus"
+         data-bk-remaining="@Model.HoldRemainingSeconds">
+        <span class="booking-cal__hold-title">@Model.HoldTitle</span>
+        @Model.HoldMessage
+        @if (Model.HoldStatus == "active")
+        {
+            <div class="booking-cal__hold-clock"></div>
+        }
     </div>
     <div class="booking-cal__error" id="booking-error-@Model.ProductId"></div>
     @if (Model.WaitlistEnabled)
@@ -498,6 +666,7 @@
 
     var hideSelectors = [
         '.rental-attributes',
+        '.rental-price',
         '.add-to-cart',
         '.overview-buttons',
         '.availability',
@@ -515,6 +684,12 @@
     var usesTimeSlots = root.dataset.usesTimeSlots === 'true';
     var waitlistEnabled = root.dataset.waitlistEnabled === 'true';
     var slotLength = Number(root.dataset.slotLength || 60);
+    var bookingType = Number(root.dataset.bookingType || 0);
+    var maxQty = Math.max(1, Number(root.dataset.availableQty || 1));
+    var qty = 1;
+    var monthAvailability = {};
+    var monthBooked = {};
+    var showBookedTimeSlots = true;
     var pad = function (n) { return String(n).padStart(2, '0'); };
     var toKey = function (d) {
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -556,6 +731,14 @@
         if (el) el.style.display = (show && waitlistEnabled) ? 'block' : 'none';
     }
 
+    function cartQuantity() {
+        return bookingType === 3 ? 1 : qty;
+    }
+
+    function guestCount() {
+        return bookingType === 3 ? qty : 0;
+    }
+
     function recalculatePrice() {
         if (!state.startDate || !state.endDate) return;
         fetch('/booking/CalculatePrice', {
@@ -566,7 +749,8 @@
                 startDate: state.startDate,
                 endDate: state.endDate,
                 selectedAddonIds: selectedAddonIds(),
-                quantity: 1
+                quantity: cartQuantity(),
+                guestCount: guestCount()
             })
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (data.success || data.Success) {
@@ -576,8 +760,27 @@
         }).catch(function () { });
     }
 
+    function selectedDurationMinutes() {
+        var durationEl = document.getElementById('booking-duration-' + productId);
+        var durationHours = durationEl ? Number(durationEl.value || 1) : 1;
+        return Math.max(slotLength, durationHours * 60);
+    }
+
     function renderCalendar() {
         monthEl.textContent = monthNames[viewMonth] + ' ' + viewYear;
+        fetch('/booking/month-availability?productId=' + productId + '&year=' + viewYear + '&month=' + (viewMonth + 1)
+            + '&durationMinutes=' + selectedDurationMinutes())
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                monthAvailability = data.days || data.Days || {};
+                monthBooked = data.bookedDays || data.BookedDays || {};
+                showBookedTimeSlots = data.showBookedTimeSlots !== false && data.ShowBookedTimeSlots !== false;
+                paintDays();
+            })
+            .catch(function () { monthAvailability = {}; paintDays(); });
+    }
+
+    function paintDays() {
         gridEl.innerHTML = '';
         var first = new Date(viewYear, viewMonth, 1);
         var startPad = first.getDay();
@@ -599,7 +802,12 @@
             btn.className = 'booking-cal__day';
             btn.textContent = String(day);
             btn.setAttribute('data-date', key);
+            var openCount = monthAvailability[key] || 0;
+            var bookedCount = monthBooked[key] || 0;
             if (date < today) btn.disabled = true;
+            else if (openCount > 0) btn.classList.add('is-open');
+            else if (showBookedTimeSlots && bookedCount > 0) btn.classList.add('is-booked');
+            else { btn.classList.add('is-full'); btn.disabled = true; }
             if (key === toKey(today)) btn.classList.add('is-today');
 
             if (usesTimeSlots) {
@@ -637,7 +845,7 @@
             state.rangeEnd = '';
             state.startDate = '';
             state.endDate = '';
-            updateDayMsg('Check-in ' + formatNice(key) + ' — now pick check-out.');
+            updateDayMsg((bookingType === 1 ? 'Pick-up ' : 'Check-in ') + formatNice(key) + ' — now pick the end date.');
             renderCalendar();
             return;
         }
@@ -645,7 +853,7 @@
         if (key <= state.rangeStart) {
             state.rangeStart = key;
             state.rangeEnd = '';
-            updateDayMsg('Check-in ' + formatNice(key) + ' — now pick check-out.');
+            updateDayMsg((bookingType === 1 ? 'Pick-up ' : 'Check-in ') + formatNice(key) + ' — now pick the end date.');
             renderCalendar();
             return;
         }
@@ -661,8 +869,9 @@
             .then(function (data) {
                 var slots = data.slots || [];
                 setWaitlistVisible(!slots.length);
+                var nights = Math.max(1, Math.round((parseKey(state.rangeEnd) - parseKey(state.rangeStart)) / 86400000));
                 updateDayMsg(slots.length
-                    ? ('Stay: <strong>' + formatNice(state.rangeStart) + '</strong> → <strong>' + formatNice(state.rangeEnd) + '</strong>')
+                    ? ('<strong>' + formatNice(state.rangeStart) + '</strong> → <strong>' + formatNice(state.rangeEnd) + '</strong> · ' + nights + (nights === 1 ? ' night' : ' nights'))
                     : 'Those dates are not available. Try another range.');
             }).catch(function () { });
         recalculatePrice();
@@ -693,8 +902,8 @@
             return;
         }
 
-        var durationHours = durationEl ? Number(durationEl.value || 1) : 1;
-        var durationMinutes = Math.max(slotLength, durationHours * 60);
+        var durationMinutes = selectedDurationMinutes();
+        var durationHours = durationEl ? Number(durationEl.value || 1) : Math.max(1, Math.round(durationMinutes / 60));
         var start = state.selectedDate;
         var endObj = parseKey(state.selectedDate);
         endObj.setDate(endObj.getDate() + 1);
@@ -715,27 +924,44 @@
                 var slots = data.slots || [];
                 setWaitlistVisible(!slots.length);
                 if (!slots.length) {
-                    status.textContent = 'No times — try another day';
+                    status.textContent = durationHours > 1
+                        ? ('No ' + durationHours + '-hour openings — try another day or a shorter duration')
+                        : 'No times — try another day';
                     return;
                 }
-                status.textContent = slots.length + ' open';
+                var openSlots = slots.filter(function (s) { return !(s.booked || s.Booked); });
+                status.textContent = openSlots.length + ' open';
                 slots.forEach(function (slot) {
+                    var remaining = slot.remaining != null ? slot.remaining : slot.Remaining;
+                    var capacity = slot.capacity != null ? slot.capacity : slot.Capacity;
+                    var bookedQty = slot.bookedQuantity != null ? slot.bookedQuantity : (slot.BookedQuantity || 0);
+                    var isBooked = slot.booked || slot.Booked || remaining === 0 || remaining < cartQuantity();
                     var btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'booking-cal__slot';
-                    btn.textContent = slot.label;
-                    btn.addEventListener('click', function () {
-                        Array.prototype.forEach.call(list.querySelectorAll('.booking-cal__slot'), function (b) {
-                            b.classList.remove('is-active');
+                    var label = slot.label || slot.Label;
+                    if (isBooked) {
+                        btn.classList.add('is-booked');
+                        btn.disabled = true;
+                        btn.innerHTML = label + '<small>Booked</small>';
+                    } else {
+                        if (capacity > 1 && bookedQty > 0)
+                            btn.innerHTML = label + '<small>' + bookedQty + ' booked · ' + remaining + ' left</small>';
+                        else
+                            btn.textContent = label;
+                        btn.addEventListener('click', function () {
+                            Array.prototype.forEach.call(list.querySelectorAll('.booking-cal__slot'), function (b) {
+                                b.classList.remove('is-active');
+                            });
+                            btn.classList.add('is-active');
+                            state.startDate = slot.value || slot.Value;
+                            state.endDate = slot.endValue || slot.EndValue || state.startDate;
+                            selection.classList.add('is-visible');
+                            selection.innerHTML = 'Selected <strong>' + formatNice(state.selectedDate) + '</strong> at <strong>' +
+                                label + (slot.endLabel || slot.EndLabel ? (' – ' + (slot.endLabel || slot.EndLabel)) : '') + '</strong>';
+                            recalculatePrice();
                         });
-                        btn.classList.add('is-active');
-                        state.startDate = slot.value;
-                        state.endDate = slot.endValue || slot.value;
-                        selection.classList.add('is-visible');
-                        selection.innerHTML = 'Selected <strong>' + formatNice(state.selectedDate) + '</strong> at <strong>' +
-                            slot.label + (slot.endLabel ? (' – ' + slot.endLabel) : '') + '</strong>';
-                        recalculatePrice();
-                    });
+                    }
                     list.appendChild(btn);
                 });
             })
@@ -763,12 +989,17 @@
                 startDate: state.startDate,
                 endDate: state.endDate,
                 selectedAddonIds: selectedAddonIds(),
-                quantity: 1
+                quantity: cartQuantity(),
+                guestCount: guestCount()
             })
         }).then(function (r) { return r.json(); }).then(function (data) {
             btn.disabled = false;
             btn.textContent = original;
             if (data.success || data.Success) {
+                var holdEl = root.querySelector('.booking-cal__hold');
+                var msg = data.message || data.Message;
+                if (holdEl && msg)
+                    holdEl.innerHTML = '<span class="booking-cal__hold-title">Held</span>' + msg;
                 window.location.href = data.redirectUrl || data.RedirectUrl || '/cart';
             } else {
                 setError(data.message || data.Message || 'Could not add booking to cart.');
@@ -792,7 +1023,21 @@
     });
 
     var durationEl = document.getElementById('booking-duration-' + productId);
-    if (durationEl) durationEl.addEventListener('change', loadSlots);
+    if (durationEl) durationEl.addEventListener('change', function () {
+        renderCalendar();
+        loadSlots();
+    });
+
+    var qtyVal = document.getElementById('booking-qty-val-' + productId);
+    var qtyMinus = document.getElementById('booking-qty-minus-' + productId);
+    var qtyPlus = document.getElementById('booking-qty-plus-' + productId);
+    function syncQty() {
+        if (qtyVal) qtyVal.textContent = String(qty);
+        recalculatePrice();
+        if (usesTimeSlots && state.selectedDate) loadSlots();
+    }
+    if (qtyMinus) qtyMinus.addEventListener('click', function () { if (qty > 1) { qty -= 1; syncQty(); } });
+    if (qtyPlus) qtyPlus.addEventListener('click', function () { if (qty < maxQty) { qty += 1; syncQty(); } });
 
     root.querySelectorAll('.booking-addon').forEach(function (el) {
         el.addEventListener('change', recalculatePrice);
@@ -808,6 +1053,35 @@
                 .then(function (data) { alert(data.message || data.Message || 'Done'); });
         });
     }
+
+    (function tickHold() {
+        var box = root.querySelector('.booking-cal__hold[data-hold-status="active"]');
+        if (!box) return;
+        var clock = box.querySelector('.booking-cal__hold-clock');
+        var left = Number(box.getAttribute('data-bk-remaining') || 0);
+        if (left <= 0) {
+            box.classList.add('is-expired');
+            box.setAttribute('data-hold-status', 'expired');
+            var title = box.querySelector('.booking-cal__hold-title');
+            if (title) title.textContent = 'This booking hold has expired';
+            box.childNodes.forEach(function (n) {
+                if (n.nodeType === 3) n.textContent = '';
+            });
+            if (clock) clock.textContent = '';
+            var msg = document.createTextNode('The slot was released. Book again to reserve it.');
+            box.insertBefore(msg, clock);
+            var bookBtn = document.getElementById('booking-submit-' + productId);
+            if (bookBtn) bookBtn.textContent = 'Book again';
+            return;
+        }
+        if (clock) {
+            var m = Math.floor(left / 60);
+            var s = left % 60;
+            clock.textContent = 'Time left: ' + m + ':' + String(s).padStart(2, '0');
+        }
+        box.setAttribute('data-bk-remaining', String(left - 1));
+        setTimeout(tickHold, 1000);
+    })();
 
     renderCalendar();
 })();

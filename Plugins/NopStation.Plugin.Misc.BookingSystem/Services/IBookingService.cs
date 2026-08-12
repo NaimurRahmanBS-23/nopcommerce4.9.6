@@ -1,4 +1,5 @@
 using NopStation.Plugin.Misc.BookingSystem.Domains;
+using NopStation.Plugin.Misc.BookingSystem.Models;
 
 namespace NopStation.Plugin.Misc.BookingSystem.Services;
 
@@ -60,12 +61,37 @@ public interface IBookingService
     /// <summary>
     /// Calculates available time slots for a product within a given date range
     /// </summary>
-    Task<IList<DateTime>> GetAvailableSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc);
+    Task<IList<DateTime>> GetAvailableSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc, int? excludeCustomerId = null, int requestedDurationMinutes = 0);
+
+    Task<IList<BookingSlotInfo>> GetTimedSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc, int? excludeCustomerId = null, int requestedDurationMinutes = 0);
+
+    /// <summary>
+    /// Returns per-day open slot counts for a calendar month (key = yyyy-MM-dd)
+    /// </summary>
+    Task<IDictionary<string, int>> GetMonthAvailabilityAsync(int productId, int year, int month, int? excludeCustomerId = null, int requestedDurationMinutes = 0);
+
+    Task<(IDictionary<string, int> OpenDays, IDictionary<string, int> BookedDays)> GetMonthSlotCountsAsync(int productId, int year, int month, int? excludeCustomerId = null, int requestedDurationMinutes = 0);
 
     /// <summary>
     /// Checks whether a specific start and end time slot is available
     /// </summary>
-    Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1);
+    Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null);
+
+    /// <summary>
+    /// Soft-locks the slot in cart so another customer cannot take it until the hold expires.
+    /// </summary>
+    Task<(bool Success, DateTime? ExpiresAtUtc)> TryPlaceCartHoldAsync(
+        int customerId, int storeId, int productId, DateTime startUtc, DateTime endUtc, int quantity, int? shoppingCartItemId = null);
+
+    Task ReleaseCartHoldsForCustomerAsync(int customerId, int storeId, int? productId = null);
+
+    Task ReleaseCartHoldByShoppingCartItemIdAsync(int shoppingCartItemId);
+
+    Task ReleaseExpiredCartHoldsAsync();
+
+    Task<IList<BookingCartHold>> GetActiveCartHoldsForCustomerAsync(int customerId, int storeId);
+
+    Task<BookingCartHold> GetActiveCartHoldAsync(int customerId, int storeId, int productId, int shoppingCartItemId);
 
     /// <summary>
     /// Calculates total booking price incorporating base product price, surge rates, last-minute flash discounts, duration tiers, and add-on extras
@@ -76,6 +102,7 @@ public interface IBookingService
 
     #region Booking Order Items
 
+    Task<BookingOrderItemDetails> GetBookingOrderItemDetailsByIdAsync(int id);
     Task<BookingOrderItemDetails> GetBookingOrderItemDetailsByOrderItemIdAsync(int orderItemId);
     Task<IList<BookingOrderItemDetails>> GetAllBookingOrderItemsAsync(int? configId = null, DateTime? fromUtc = null, DateTime? toUtc = null, BookingStatus? status = null);
     Task InsertBookingOrderItemDetailsAsync(BookingOrderItemDetails details);

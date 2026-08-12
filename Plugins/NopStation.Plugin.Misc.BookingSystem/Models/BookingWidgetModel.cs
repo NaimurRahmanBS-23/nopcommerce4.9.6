@@ -13,6 +13,7 @@ public record BookingWidgetModel : BaseNopModel
     public int LeadTimeHours { get; set; }
     public int SlotLengthMinutes { get; set; }
     public decimal BasePrice { get; set; }
+    public int AvailableQuantity { get; set; } = 1;
     public bool WaitlistEnabled { get; set; }
 
     /// <summary>True when SlotLengthMinutes &gt; 0 (appointment/event style time slots)</summary>
@@ -23,6 +24,18 @@ public record BookingWidgetModel : BaseNopModel
 
     public List<BookingAddonExtraModel> AddonExtras { get; set; } = new();
     public string ReserveActionJsonLd { get; set; }
+
+    /// <summary>Minutes the slot stays reserved after add-to-cart until order is placed and paid</summary>
+    public int CartHoldMinutes { get; set; } = 15;
+
+    /// <summary>none, active, or expired</summary>
+    public string HoldStatus { get; set; } = "none";
+
+    public int HoldRemainingSeconds { get; set; }
+
+    public string HoldTitle { get; set; }
+
+    public string HoldMessage { get; set; }
 }
 
 public record BookingAddonExtraModel
@@ -42,6 +55,7 @@ public record BookingPriceCalculationRequestModel
     public string EndDate { get; set; }
     public List<int> SelectedAddonIds { get; set; } = new();
     public int Quantity { get; set; } = 1;
+    public int GuestCount { get; set; }
 }
 
 public record BookingPriceCalculationResultModel
@@ -54,11 +68,13 @@ public record BookingPriceCalculationResultModel
 
 public record BookingAddToCartRequestModel
 {
+    public int BookingId { get; set; }
     public int ProductId { get; set; }
     public string StartDate { get; set; }
     public string EndDate { get; set; }
     public List<int> SelectedAddonIds { get; set; } = new();
     public int Quantity { get; set; } = 1;
+    public int GuestCount { get; set; }
 }
 
 public class BookingCartSelection
@@ -67,4 +83,6 @@ public class BookingCartSelection
     public DateTime StartDateUtc { get; set; }
     public DateTime EndDateUtc { get; set; }
     public List<int> SelectedAddonIds { get; set; } = new();
+    public int Quantity { get; set; } = 1;
+    public int GuestCount { get; set; }
 }

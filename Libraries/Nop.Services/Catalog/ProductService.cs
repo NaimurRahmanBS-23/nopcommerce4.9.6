@@ -1620,7 +1620,10 @@ public partial class ProductService : IProductService
         if (!product.IsRental)
             return null;
 
-        return date.ToShortDateString();
+        // Day-based rentals are stored at midnight; timed bookings include a clock time.
+        return date.TimeOfDay == TimeSpan.Zero
+            ? date.ToShortDateString()
+            : date.ToString("g");
     }
 
     /// <summary>

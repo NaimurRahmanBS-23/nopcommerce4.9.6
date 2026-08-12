@@ -56,10 +56,12 @@ public class BookingSystemPlugin : BasePlugin, IMiscPlugin, INopStationPlugin, I
     /// </summary>
     public Task<IList<string>> GetWidgetZonesAsync()
     {
-        // Sit in the product overview (next to price / add-to-cart), not below description
         return Task.FromResult<IList<string>>(new List<string>
         {
-            PublicWidgetZones.ProductPriceTop
+            PublicWidgetZones.ProductPriceTop,
+            PublicWidgetZones.AccountNavigationAfter,
+            PublicWidgetZones.OrderSummaryContentBefore,
+            PublicWidgetZones.OpcContentBefore
         });
     }
 
@@ -68,6 +70,13 @@ public class BookingSystemPlugin : BasePlugin, IMiscPlugin, INopStationPlugin, I
     /// </summary>
     public Type GetWidgetViewComponent(string widgetZone)
     {
+        if (widgetZone == PublicWidgetZones.AccountNavigationAfter)
+            return typeof(BookingAccountNavigationViewComponent);
+
+        if (widgetZone == PublicWidgetZones.OrderSummaryContentBefore
+            || widgetZone == PublicWidgetZones.OpcContentBefore)
+            return typeof(BookingCartHoldNoticeViewComponent);
+
         return typeof(BookingWidgetViewComponent);
     }
 
@@ -142,6 +151,8 @@ public class BookingSystemPlugin : BasePlugin, IMiscPlugin, INopStationPlugin, I
             ["NopStation.Plugins.BookingSystem.Admin.Menu.Waitlist"] = "Waitlist",
             ["NopStation.Plugins.BookingSystem.Admin.Menu.Scan"] = "QR Scanner",
             ["NopStation.Plugins.BookingSystem.Admin.Menu.Calendar"] = "Calendar",
+            ["NopStation.Plugins.BookingSystem.Admin.Menu.Bookings"] = "Bookings",
+            ["NopStation.Plugins.BookingSystem.Account.MyBookings"] = "My bookings",
 
             // Product configs
             ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Title"] = "Bookable Products",
@@ -192,6 +203,22 @@ public class BookingSystemPlugin : BasePlugin, IMiscPlugin, INopStationPlugin, I
             ["NopStation.Plugins.BookingSystem.Admin.Resources.Fields.Sku"] = "SKU",
             ["NopStation.Plugins.BookingSystem.Admin.Resources.Fields.Location"] = "Location",
             ["NopStation.Plugins.BookingSystem.Admin.Resources.Fields.Active"] = "Active",
+            ["NopStation.Plugins.BookingSystem.Admin.Resources.Fields.WeeklyHours"] = "Working hours",
+            ["NopStation.Plugins.BookingSystem.Admin.Resources.Fields.WeeklyHours.Hint"] = "Set weekly opening hours used for appointment and event slot grids. Closed days show as unavailable on the storefront calendar.",
+
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Title"] = "Bookings",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Hint"] = "All accommodation, event, appointment and rental reservations. Export to CSV for reports.",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Export"] = "Export CSV",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.SearchProductName"] = "Product",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.SearchStatusId"] = "Status",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.SearchBookingTypeId"] = "Type",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.OrderId"] = "Order",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.ProductName"] = "Product",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.CustomerEmail"] = "Customer",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.BookingTypeName"] = "Type",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.StartDate"] = "Start",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.EndDate"] = "End",
+            ["NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.Status"] = "Status",
 
             // Price rules
             ["NopStation.Plugins.BookingSystem.Admin.PriceRules.Title"] = "Pricing & Deposits",
@@ -249,6 +276,22 @@ public class BookingSystemPlugin : BasePlugin, IMiscPlugin, INopStationPlugin, I
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnablePlugin.Hint"] = "Check to enable the booking system.",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.UnpaidOrderHoldMinutes"] = "Unpaid order hold (minutes)",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.UnpaidOrderHoldMinutes.Hint"] = "Automatically release held slots if an order is unpaid after this many minutes.",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldTitle"] = "Pay before the timer on each booking runs out",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldLineHint"] = "Each booking shows a timer. Place and pay the order before it expires or that slot will be released.",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldWarning"] = "If you do not place the order and pay within {0} minutes, this booking will be released and someone else can take the slot.",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldExpired"] = "This booking has expired and the slot was released. Please book again.",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldExpiredWithLink"] = "This booking has expired and the slot was released. <a href=\"{0}\">Book again</a>",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldExpiredTitle"] = "A booking hold has expired",
+            ["NopStation.Plugins.BookingSystem.Cart.HoldExpiredBanner"] = "A booking in your cart has expired and that slot was released. Book again from the product page.",
+            ["NopStation.Plugins.BookingSystem.Product.HoldTitle"] = "Complete payment in time",
+            ["NopStation.Plugins.BookingSystem.Product.HoldActiveTitle"] = "Your slot is on hold",
+            ["NopStation.Plugins.BookingSystem.Product.HoldActive"] = "Place and pay the order before this timer ends, or the booking will be released.",
+            ["NopStation.Plugins.BookingSystem.Product.HoldExpiredTitle"] = "This booking hold has expired",
+            ["NopStation.Plugins.BookingSystem.Product.HoldExpired"] = "The slot was released. Book again to reserve it.",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.CartHoldMinutes"] = "Cart hold (minutes)",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.CartHoldMinutes.Hint"] = "How long a room/rental/slot stays blocked after Add to cart if the customer does not check out. Hotel and rental holds use at least 15 minutes.",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.ShowBookedTimeSlots"] = "Show booked times",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.ShowBookedTimeSlots.Hint"] = "When enabled, fully booked times still appear on the calendar marked as Booked. When disabled, booked times are hidden and only open times are listed.",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCustomerSelfReschedule"] = "Allow customer self-reschedule",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCustomerSelfReschedule.Hint"] = "Allow customers to change booking dates from their account dashboard.",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.RescheduleCutoffHours"] = "Reschedule cutoff (hours)",

@@ -38,6 +38,7 @@ public class PluginNopStartup : INopStartup
         services.AddScoped<IQRScanService, QRScanService>();
         services.AddScoped<ICalendarSyncService, CalendarSyncService>();
         services.AddScoped<IWhatsAppMessagingService, WhatsAppMessagingService>();
+        services.AddScoped<IBookingOrderFulfillmentService, BookingOrderFulfillmentService>();
 
         // Schedule tasks
         services.AddScoped<WaitlistProcessingTask>();

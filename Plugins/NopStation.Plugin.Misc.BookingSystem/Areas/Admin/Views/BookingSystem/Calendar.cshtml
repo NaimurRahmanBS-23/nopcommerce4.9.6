@@ -5,36 +5,508 @@
     ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.Menu.Calendar").Text;
 }
 
-<div class="content-header">
-    <h1><i class="fas fa-calendar-alt"></i> Calendar Matrix Dashboard (Gantt View)</h1>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,560;9..144,650&display=swap" />
+
+<style>
+    .bk-board {
+        --ink: #1c1917;
+        --muted: #78716c;
+        --line: #e7e5e4;
+        --soft: #fafaf9;
+        --panel: #ffffff;
+        --accent: #0f766e;
+        --accent-soft: #ccfbf1;
+        --stay: #0f766e;
+        --event: #6d28d9;
+        --appt: #0369a1;
+        --rental: #c2410c;
+        font-family: "DM Sans", system-ui, sans-serif;
+        color: var(--ink);
+        background: linear-gradient(165deg, #fafaf9 0%, #f5f5f4 50%, #f0fdfa 100%);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 1.15rem 1.2rem 1.3rem;
+        box-shadow: 0 10px 30px rgba(28, 25, 23, 0.06);
+        position: relative;
+        overflow: hidden;
+    }
+    .bk-board::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 100%;
+        height: 3px;
+        background: linear-gradient(90deg, var(--accent), #5eead4 55%, transparent);
+    }
+    .bk-board * { box-sizing: border-box; }
+    .bk-board__head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-bottom: 1rem;
+    }
+    .bk-board__title {
+        font-family: "Fraunces", Georgia, serif;
+        font-size: 1.45rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        margin: 0;
+        line-height: 1.2;
+    }
+    .bk-board__sub { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.875rem; }
+    .bk-board__filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .bk-chip {
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+        border-radius: 999px;
+        padding: 0.35rem 0.75rem;
+        font: inherit;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+    }
+    .bk-chip.is-on { color: #fff; border-color: transparent; }
+    .bk-chip[data-type="0"].is-on { background: var(--accent); }
+    .bk-chip[data-type="3"].is-on { background: var(--stay); }
+    .bk-chip[data-type="4"].is-on { background: var(--event); }
+    .bk-chip[data-type="2"].is-on { background: var(--appt); }
+    .bk-chip[data-type="1"].is-on { background: var(--rental); }
+    .bk-board__layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+        gap: 1rem;
+        align-items: start;
+    }
+    @@media (max-width: 1100px) {
+        .bk-board__layout { grid-template-columns: 1fr; }
+    }
+    .bk-panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 0.85rem;
+        min-width: 0;
+    }
+    .bk-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.65rem;
+        gap: 0.5rem;
+    }
+    .bk-nav__month {
+        font-weight: 650;
+        font-size: 1rem;
+        font-family: "Fraunces", Georgia, serif;
+    }
+    .bk-nav button {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--soft);
+        cursor: pointer;
+    }
+    .bk-nav button:hover { background: var(--accent-soft); border-color: #99f6e4; }
+    .bk-dow, .bk-grid {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        min-width: 0;
+    }
+    .bk-dow span {
+        text-align: center;
+        font-size: 0.68rem;
+        font-weight: 700;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.2rem 0 0.35rem;
+    }
+    .bk-day {
+        aspect-ratio: 1;
+        min-height: 0;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        background: var(--soft);
+        padding: 0.4rem 0.25rem 0.35rem;
+        text-align: center;
+        cursor: pointer;
+        overflow: hidden;
+        contain: layout paint;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 0.25rem;
+        white-space: normal;
+        appearance: none;
+        line-height: 1.2;
+    }
+    .bk-day.is-empty { visibility: hidden; cursor: default; }
+    .bk-day.is-muted { opacity: 0.45; }
+    .bk-day.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); background: #fff; }
+    .bk-day.is-selected { background: #fff; border-color: #99f6e4; box-shadow: 0 8px 16px rgba(15, 118, 110, 0.12); }
+    .bk-day:hover:not(.is-empty) { background: #fff; }
+    .bk-day__num {
+        font-size: 0.85rem;
+        font-weight: 650;
+        line-height: 1;
+        width: 1.7rem;
+        height: 1.7rem;
+        border-radius: 999px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .bk-day.is-today .bk-day__num {
+        background: var(--accent);
+        color: #fff;
+    }
+    .bk-day.is-selected .bk-day__num {
+        background: var(--accent-soft);
+        color: var(--accent);
+    }
+    .bk-day.is-today.is-selected .bk-day__num {
+        background: var(--accent);
+        color: #fff;
+    }
+    .bk-dots {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 3px;
+        max-width: 100%;
+        padding: 0 2px;
+    }
+    .bk-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: 0 0 7px;
+    }
+    .bk-dot.is-stay { background: var(--stay); }
+    .bk-dot.is-event { background: var(--event); }
+    .bk-dot.is-appt { background: var(--appt); }
+    .bk-dot.is-rental { background: var(--rental); }
+    .bk-count { display: none; }
+    .bk-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.85rem;
+        margin-top: 0.7rem;
+        font-size: 0.72rem;
+        color: var(--muted);
+        font-weight: 600;
+    }
+    .bk-legend i {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 0.3rem;
+    }
+    .bk-agenda__date {
+        font-family: "Fraunces", Georgia, serif;
+        font-size: 1.15rem;
+        font-weight: 650;
+        margin: 0 0 0.15rem;
+    }
+    .bk-agenda__meta { color: var(--muted); font-size: 0.8rem; margin-bottom: 0.85rem; }
+    .bk-empty {
+        color: var(--muted);
+        font-size: 0.88rem;
+        padding: 1.4rem 0.4rem;
+        text-align: center;
+    }
+    .bk-card {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 0.75rem 0.8rem;
+        margin-bottom: 0.55rem;
+        background: #fff;
+    }
+    .bk-card__top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.25rem;
+    }
+    .bk-card h4 {
+        margin: 0;
+        font-size: 0.92rem;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+    .bk-tag {
+        font-size: 0.65rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 0.15rem 0.45rem;
+        border-radius: 999px;
+        color: #fff;
+        white-space: nowrap;
+    }
+    .bk-tag.is-stay { background: var(--stay); }
+    .bk-tag.is-event { background: var(--event); }
+    .bk-tag.is-appt { background: var(--appt); }
+    .bk-tag.is-rental { background: var(--rental); }
+    .bk-card__when { font-size: 0.82rem; font-weight: 650; color: var(--accent); margin: 0.15rem 0; }
+    .bk-card__row { font-size: 0.78rem; color: var(--muted); margin: 0.1rem 0; }
+    .bk-card a {
+        display: inline-block;
+        margin-top: 0.45rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--accent);
+    }
+</style>
+
+<div class="content-header clearfix">
+    <h1 class="float-left">Booking calendar</h1>
 </div>
 
 <section class="content">
     <div class="container-fluid">
-        <div class="card card-default">
-            <div class="card-body">
-                <div id="calendar-matrix"></div>
+        <div class="bk-board" id="bk-board">
+            <div class="bk-board__head">
+                <div>
+                    <h2 class="bk-board__title">Schedule</h2>
+                    <p class="bk-board__sub">Open days show colored dots — click a date to see the bookings, same as the storefront calendar.</p>
+                </div>
+                <div class="bk-board__filters" id="bk-filters">
+                    <button type="button" class="bk-chip is-on" data-type="0">All</button>
+                    <button type="button" class="bk-chip" data-type="3">Stay</button>
+                    <button type="button" class="bk-chip" data-type="4">Event</button>
+                    <button type="button" class="bk-chip" data-type="2">Appointment</button>
+                    <button type="button" class="bk-chip" data-type="1">Rental</button>
+                </div>
+            </div>
+            <div class="bk-board__layout">
+                <div class="bk-panel">
+                    <div class="bk-nav">
+                        <button type="button" id="bk-prev" aria-label="Previous month">‹</button>
+                        <div class="bk-nav__month" id="bk-month"></div>
+                        <button type="button" id="bk-next" aria-label="Next month">›</button>
+                    </div>
+                    <div class="bk-dow">
+                        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+                    </div>
+                    <div class="bk-grid" id="bk-grid"></div>
+                    <div class="bk-legend">
+                        <span><i style="background:#0f766e"></i>Stay</span>
+                        <span><i style="background:#6d28d9"></i>Event</span>
+                        <span><i style="background:#0369a1"></i>Appointment</span>
+                        <span><i style="background:#c2410c"></i>Rental</span>
+                    </div>
+                </div>
+                <div class="bk-panel" id="bk-agenda"></div>
             </div>
         </div>
     </div>
 </section>
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css" />
-<script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js"></script>
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        var calendarEl = document.getElementById('calendar-matrix');
-        var events = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Events));
-        
-        var calendar = new FullCalendar.Calendar(calendarEl, {
-            initialView: 'dayGridMonth',
-            headerToolbar: {
-                left: 'prev,next today',
-                center: 'title',
-                right: 'dayGridMonth,timeGridWeek,timeGridDay'
-            },
-            events: events
+(function () {
+    var events = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Events, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+    var filterType = 0;
+    var today = new Date();
+    today.setHours(0, 0, 0, 0);
+    var viewYear = today.getFullYear();
+    var viewMonth = today.getMonth();
+    var selectedKey = toKey(today);
+    var monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function toKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function parseStamp(value) {
+        if (!value) return null;
+        var m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+        if (!m) {
+            var dt = new Date(value);
+            return isNaN(dt.getTime()) ? null : dt;
+        }
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0);
+    }
+    function typeClass(id) {
+        if (id === 3) return 'is-stay';
+        if (id === 4) return 'is-event';
+        if (id === 2) return 'is-appt';
+        return 'is-rental';
+    }
+    function typeLabel(id) {
+        return ({ 1: 'Rental', 2: 'Appointment', 3: 'Stay', 4: 'Event' })[id] || 'Booking';
+    }
+    function occupiedKeys(ev) {
+        var start = parseStamp(ev.start);
+        var end = parseStamp(ev.end) || start;
+        if (!start) return [];
+        var keys = [];
+        var cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+        var last = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+        var endIsMidnight = end.getHours() === 0 && end.getMinutes() === 0 && end.getSeconds() === 0;
+        if (endIsMidnight && last > cursor)
+            last = new Date(last.getFullYear(), last.getMonth(), last.getDate() - 1);
+        if (last < cursor) last = cursor;
+        while (cursor <= last) {
+            keys.push(toKey(cursor));
+            cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+            if (keys.length > 60) break;
+        }
+        return keys;
+    }
+    function matchesFilter(ev) {
+        return !filterType || ev.bookingTypeId === filterType;
+    }
+    function eventsForDay(key) {
+        return events.filter(function (ev) {
+            return matchesFilter(ev) && occupiedKeys(ev).indexOf(key) !== -1;
+        }).sort(function (a, b) {
+            return String(a.start).localeCompare(String(b.start));
         });
-        calendar.render();
+    }
+    function pillText(ev) {
+        var start = parseStamp(ev.start);
+        var name = ev.productName || ev.title || 'Booking';
+        if (ev.usesTimeSlots && start)
+            return formatTime(start) + '  ' + name;
+        return typeLabel(ev.bookingTypeId) + ' · ' + name;
+    }
+    function formatTime(d) {
+        var h = d.getHours();
+        var m = d.getMinutes();
+        var am = h < 12;
+        var hr = h % 12;
+        if (!hr) hr = 12;
+        return hr + ':' + pad(m) + (am ? ' AM' : ' PM');
+    }
+    function formatNice(key) {
+        var p = key.split('-').map(Number);
+        var d = new Date(p[0], p[1] - 1, p[2]);
+        return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    }
+    function formatRange(ev) {
+        var s = parseStamp(ev.start);
+        var e = parseStamp(ev.end);
+        if (!s) return '';
+        if (ev.usesTimeSlots)
+            return formatTime(s) + (e ? ' – ' + formatTime(e) : '');
+        var a = s.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        var b = e ? e.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+        return b && toKey(s) !== toKey(e) ? a + ' → ' + b : a;
+    }
+
+    function paintGrid() {
+        document.getElementById('bk-month').textContent = monthNames[viewMonth] + ' ' + viewYear;
+        var grid = document.getElementById('bk-grid');
+        grid.innerHTML = '';
+        var first = new Date(viewYear, viewMonth, 1);
+        var startPad = first.getDay();
+        var daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+        for (var i = 0; i < startPad; i++) {
+            var empty = document.createElement('div');
+            empty.className = 'bk-day is-empty';
+            grid.appendChild(empty);
+        }
+        for (var day = 1; day <= daysInMonth; day++) {
+            var date = new Date(viewYear, viewMonth, day);
+            var key = toKey(date);
+            var cell = document.createElement('div');
+            cell.className = 'bk-day';
+            cell.setAttribute('role', 'button');
+            cell.tabIndex = 0;
+            cell.setAttribute('data-date', key);
+            if (key === toKey(today)) cell.classList.add('is-today');
+            if (key === selectedKey) cell.classList.add('is-selected');
+            var num = document.createElement('div');
+            num.className = 'bk-day__num';
+            num.textContent = String(day);
+            cell.appendChild(num);
+            var dayEvents = eventsForDay(key);
+            if (dayEvents.length) {
+                var dots = document.createElement('div');
+                dots.className = 'bk-dots';
+                dayEvents.slice(0, 6).forEach(function (ev) {
+                    var dot = document.createElement('span');
+                    dot.className = 'bk-dot ' + typeClass(ev.bookingTypeId);
+                    dot.title = pillText(ev);
+                    dots.appendChild(dot);
+                });
+                cell.appendChild(dots);
+            }
+            function selectDay(e) {
+                selectedKey = e.currentTarget.getAttribute('data-date');
+                paintGrid();
+                paintAgenda();
+            }
+            cell.addEventListener('click', selectDay);
+            cell.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectDay(e); }
+            });
+            grid.appendChild(cell);
+        }
+    }
+
+    function paintAgenda() {
+        var wrap = document.getElementById('bk-agenda');
+        var dayEvents = eventsForDay(selectedKey);
+        var html = '<div class="bk-agenda__date">' + formatNice(selectedKey) + '</div>' +
+            '<div class="bk-agenda__meta">' + dayEvents.length + (dayEvents.length === 1 ? ' booking' : ' bookings') + '</div>';
+        if (!dayEvents.length) {
+            html += '<div class="bk-empty">Nothing scheduled this day.</div>';
+            wrap.innerHTML = html;
+            return;
+        }
+        dayEvents.forEach(function (ev) {
+            html += '<article class="bk-card">' +
+                '<div class="bk-card__top"><h4>' + escapeHtml(ev.productName || ev.title || 'Booking') + '</h4>' +
+                '<span class="bk-tag ' + typeClass(ev.bookingTypeId) + '">' + escapeHtml(typeLabel(ev.bookingTypeId)) + '</span></div>' +
+                '<div class="bk-card__when">' + escapeHtml(formatRange(ev)) + '</div>' +
+                (ev.resourceName ? '<div class="bk-card__row">' + escapeHtml(ev.resourceName) + '</div>' : '') +
+                (ev.customerEmail ? '<div class="bk-card__row">' + escapeHtml(ev.customerEmail) + '</div>' : '') +
+                '<div class="bk-card__row">' + escapeHtml(ev.status || '') + '</div>' +
+                (ev.url ? '<a href="' + escapeHtml(ev.url) + '">Open order →</a>' : '') +
+                '</article>';
+        });
+        wrap.innerHTML = html;
+    }
+
+    function escapeHtml(value) {
+        return String(value || '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    document.getElementById('bk-prev').addEventListener('click', function () {
+        viewMonth -= 1;
+        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+        paintGrid();
     });
+    document.getElementById('bk-next').addEventListener('click', function () {
+        viewMonth += 1;
+        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+        paintGrid();
+    });
+    document.querySelectorAll('#bk-filters .bk-chip').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            filterType = Number(btn.getAttribute('data-type') || 0);
+            document.querySelectorAll('#bk-filters .bk-chip').forEach(function (b) { b.classList.remove('is-on'); });
+            btn.classList.add('is-on');
+            paintGrid();
+            paintAgenda();
+        });
+    });
+
+    paintGrid();
+    paintAgenda();
+})();
 </script>

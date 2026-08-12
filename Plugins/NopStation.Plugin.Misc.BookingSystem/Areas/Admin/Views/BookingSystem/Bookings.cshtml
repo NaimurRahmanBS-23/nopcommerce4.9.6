@@ -1,0 +1,125 @@
+@model BookingSearchModel
+@{
+    Layout = "_AdminLayout";
+    NopHtml.SetActiveMenuItemSystemName("BookingSystem.Bookings");
+    ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Title").Text;
+
+    const string hideSearchBlockAttributeName = "BookingSystem.Bookings.HideSearchBlock";
+    var hideSearchBlock = await genericAttributeService.GetAttributeAsync<bool>(await workContext.GetCurrentCustomerAsync(), hideSearchBlockAttributeName);
+}
+
+<div class="content-header clearfix">
+    <h1 class="float-left">
+        @T("NopStation.Plugins.BookingSystem.Admin.Bookings.Title")
+    </h1>
+    <div class="float-right">
+        <a asp-action="BookingsExport" asp-controller="BookingSystemAdmin"
+           asp-route-searchProductName="@Model.SearchProductName"
+           asp-route-searchStatusId="@Model.SearchStatusId"
+           asp-route-searchBookingTypeId="@Model.SearchBookingTypeId"
+           class="btn btn-success">
+            <i class="fas fa-file-csv"></i>
+            @T("NopStation.Plugins.BookingSystem.Admin.Bookings.Export")
+        </a>
+    </div>
+</div>
+
+<section class="content">
+    <div class="container-fluid">
+        <div class="form-horizontal">
+            <div class="cards-group">
+                <div class="card card-default card-search">
+                    <div class="card-body">
+                        <div class="row search-row @(!hideSearchBlock ? "opened" : "")" data-hideAttribute="@hideSearchBlockAttributeName">
+                            <div class="search-text">@T("Admin.Common.Search")</div>
+                            <div class="icon-search"><i class="fas fa-magnifying-glass" aria-hidden="true"></i></div>
+                            <div class="icon-collapse"><i class="far fa-angle-@(!hideSearchBlock ? "up" : "down")" aria-hidden="true"></i></div>
+                        </div>
+                        <div class="search-body @(hideSearchBlock ? "closed" : "")">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group row">
+                                        <div class="col-md-4"><nop-label asp-for="SearchProductName" /></div>
+                                        <div class="col-md-8"><nop-editor asp-for="SearchProductName" /></div>
+                                    </div>
+                                    <div class="form-group row">
+                                        <div class="col-md-4"><nop-label asp-for="SearchBookingTypeId" /></div>
+                                        <div class="col-md-8"><nop-select asp-for="SearchBookingTypeId" asp-items="Model.AvailableBookingTypes" /></div>
+                                    </div>
+                                    <div class="form-group row">
+                                        <div class="col-md-4"><nop-label asp-for="SearchStatusId" /></div>
+                                        <div class="col-md-8"><nop-select asp-for="SearchStatusId" asp-items="Model.AvailableStatuses" /></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-8 offset-md-4">
+                                    <button type="button" id="search-bookings" class="btn btn-primary btn-search">
+                                        <i class="fas fa-magnifying-glass"></i>
+                                        @T("Admin.Common.Search")
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card card-default">
+                    <div class="card-body">
+                        <p class="text-muted">@T("NopStation.Plugins.BookingSystem.Admin.Bookings.Hint")</p>
+                        @await Html.PartialAsync("Table", new DataTablesModel
+                        {
+                            Name = "booking-reservations-grid",
+                            UrlRead = new DataUrl("BookingList", "BookingSystemAdmin", null),
+                            SearchButtonId = "search-bookings",
+                            Length = Model.PageSize,
+                            LengthMenu = Model.AvailablePageSizes,
+                            Filters = new List<FilterParameter>
+                            {
+                                new FilterParameter(nameof(Model.SearchProductName)),
+                                new FilterParameter(nameof(Model.SearchStatusId)),
+                                new FilterParameter(nameof(Model.SearchBookingTypeId))
+                            },
+                            ColumnCollection = new List<ColumnProperty>
+                            {
+                                new ColumnProperty(nameof(AdminBookingModel.OrderId))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.OrderId").Text,
+                                    Width = "80"
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.ProductName))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.ProductName").Text
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.CustomerEmail))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.CustomerEmail").Text
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.BookingTypeName))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.BookingTypeName").Text,
+                                    Width = "110"
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.StartDate))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.StartDate").Text,
+                                    Width = "140"
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.EndDate))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.EndDate").Text,
+                                    Width = "140"
+                                },
+                                new ColumnProperty(nameof(AdminBookingModel.Status))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.Bookings.Fields.Status").Text,
+                                    Width = "110"
+                                }
+                            }
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

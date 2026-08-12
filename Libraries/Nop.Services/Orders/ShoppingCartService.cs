@@ -1181,6 +1181,11 @@ public partial class ShoppingCartService : IShoppingCartService
         if (getRentalWarnings)
             warnings.AddRange(await GetRentalProductWarningsAsync(product, rentalStartDate, rentalEndDate));
 
+        //allow plugins to add extra warnings (e.g. expired booking holds)
+        var extraWarningsEvent = new GetShoppingCartItemWarningsEvent(customer, shoppingCartType, product, storeId, shoppingCartItemId);
+        await _eventPublisher.PublishAsync(extraWarningsEvent);
+        warnings.AddRange(extraWarningsEvent.Warnings);
+
         return warnings;
     }
 

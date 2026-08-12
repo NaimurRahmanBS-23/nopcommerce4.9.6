@@ -14,6 +14,12 @@ public record ConfigurationModel : BaseNopModel
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.UnpaidOrderHoldMinutes")]
     public int UnpaidOrderHoldMinutes { get; set; }
 
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.CartHoldMinutes")]
+    public int CartHoldMinutes { get; set; }
+
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.ShowBookedTimeSlots")]
+    public bool ShowBookedTimeSlots { get; set; }
+
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCustomerSelfReschedule")]
     public bool EnableCustomerSelfReschedule { get; set; }
 

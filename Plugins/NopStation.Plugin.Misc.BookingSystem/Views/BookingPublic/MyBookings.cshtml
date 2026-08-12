@@ -4,44 +4,95 @@
     Layout = "_ColumnsTwo";
 }
 
+<style>
+    .my-bookings-page .bk-card {
+        border: 1px solid #e7e5e4;
+        border-radius: 14px;
+        padding: 1rem 1.1rem;
+        margin-bottom: 0.85rem;
+        background: #fff;
+    }
+    .my-bookings-page .bk-card h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+    .my-bookings-page .bk-meta { color: #78716c; font-size: 0.9rem; margin-bottom: 0.65rem; }
+    .my-bookings-page .bk-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .my-bookings-page .bk-status {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        padding: 0.2rem 0.5rem;
+        border-radius: 999px;
+        background: #ccfbf1;
+        color: #0f766e;
+        margin-left: 0.4rem;
+    }
+</style>
+
 <div class="page account-page my-bookings-page">
     <div class="page-title">
-        <h1>My Bookings & Rental Digital Passes</h1>
+        <h1>My bookings</h1>
     </div>
     <div class="page-body">
         @if (Model.Bookings.Any())
         {
-            <div class="table-wrapper">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Item</th>
-                            <th>Dates</th>
-                            <th>Status</th>
-                            <th>Pass</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var item in Model.Bookings)
+            foreach (var item in Model.Bookings)
+            {
+                <div class="bk-card" data-booking-id="@item.BookingId">
+                    <h3>
+                        @item.ProductName
+                        <span class="bk-status">@item.BookingStatus</span>
+                    </h3>
+                    <div class="bk-meta">
+                        @item.BookingTypeName
+                        · @item.StartDateTimeUtc.ToString("ddd, MMM d h:mm tt") – @item.EndDateTimeUtc.ToString("ddd, MMM d h:mm tt")
+                        @if (item.GuestCount > 0)
                         {
-                            <tr>
-                                <td>@item.ProductName</td>
-                                <td>@item.StartDateTimeUtc.ToString("g") - @item.EndDateTimeUtc.ToString("g")</td>
-                                <td>@item.BookingStatus</td>
-                                <td>
-                                    <a href="/booking/pass/@item.PassGuid" class="btn btn-outline-primary btn-sm">
-                                        <i class="fas fa-qrcode"></i> View Mobile Pass
-                                    </a>
-                                </td>
-                            </tr>
+                            <text>· @item.GuestCount guest@(item.GuestCount == 1 ? "" : "s")</text>
                         }
-                    </tbody>
-                </table>
-            </div>
+                        else if (item.Quantity > 1)
+                        {
+                            <text>· @item.Quantity tickets</text>
+                        }
+                    </div>
+                    <div class="bk-actions">
+                        @if (!string.IsNullOrEmpty(item.PassGuid))
+                        {
+                            <a href="/booking/pass/@item.PassGuid" class="button-1">View pass</a>
+                        }
+                        @if (item.CanReschedule)
+                        {
+                            <button type="button" class="button-2 bk-reschedule" data-id="@item.BookingId">Reschedule</button>
+                        }
+                    </div>
+                </div>
+            }
         }
         else
         {
-            <div class="no-data">You have no active bookings.</div>
+            <div class="no-data">You have no bookings yet.</div>
         }
     </div>
 </div>
+
+<script>
+(function () {
+    document.querySelectorAll('.bk-reschedule').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var id = Number(btn.getAttribute('data-id'));
+            var start = window.prompt('New start (YYYY-MM-DDTHH:mm:ss)', '');
+            if (!start) return;
+            var end = window.prompt('New end (YYYY-MM-DDTHH:mm:ss)', '');
+            if (!end) return;
+            fetch('/booking/Reschedule', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ bookingId: id, startDate: start, endDate: end })
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                alert(data.message || data.Message || 'Done');
+                if (data.success || data.Success) window.location.reload();
+            });
+        });
+    });
+})();
+</script>

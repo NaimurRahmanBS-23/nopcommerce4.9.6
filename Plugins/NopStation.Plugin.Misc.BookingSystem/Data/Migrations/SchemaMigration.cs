@@ -72,5 +72,11 @@ public class SchemaMigration : AutoReversingMigration
         {
             Create.TableFor<ScanLog>();
         }
+
+        // 11. Cart inventory holds
+        if (!Schema.Table("NS_Booking_CartHold").Exists())
+        {
+            Create.TableFor<BookingCartHold>();
+        }
     }
 }

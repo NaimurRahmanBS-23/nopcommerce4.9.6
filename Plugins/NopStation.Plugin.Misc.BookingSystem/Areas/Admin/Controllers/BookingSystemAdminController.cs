@@ -1,9 +1,13 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Services.Catalog;
 using Nop.Services.Configuration;
+using Nop.Services.Customers;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
+using Nop.Services.Orders;
 using Nop.Services.Security;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Controllers;
@@ -29,6 +33,8 @@ public class BookingSystemAdminController : BasePluginController
     private readonly IWaitlistService _waitlistService;
     private readonly IQRScanService _qrScanService;
     private readonly IProductService _productService;
+    private readonly IOrderService _orderService;
+    private readonly ICustomerService _customerService;
     private readonly IPermissionService _permissionService;
     private readonly INotificationService _notificationService;
     private readonly ILocalizationService _localizationService;
@@ -46,6 +52,8 @@ public class BookingSystemAdminController : BasePluginController
         IWaitlistService waitlistService,
         IQRScanService qrScanService,
         IProductService productService,
+        IOrderService orderService,
+        ICustomerService customerService,
         IPermissionService permissionService,
         INotificationService notificationService,
         ILocalizationService localizationService)
@@ -56,6 +64,8 @@ public class BookingSystemAdminController : BasePluginController
         _waitlistService = waitlistService;
         _qrScanService = qrScanService;
         _productService = productService;
+        _orderService = orderService;
+        _customerService = customerService;
         _permissionService = permissionService;
         _notificationService = notificationService;
         _localizationService = localizationService;
@@ -166,10 +176,11 @@ public class BookingSystemAdminController : BasePluginController
             changed = true;
         }
 
-        // Book Now replaces the default Add to cart / Rent button (quantity lives in our flow)
-        if (!product.DisableBuyButton)
+        // Keep DisableBuyButton off — nopCommerce also blocks cart/checkout when it is true.
+        // The storefront hides the default Add to cart UI via CSS on bookable products.
+        if (product.DisableBuyButton)
         {
-            product.DisableBuyButton = true;
+            product.DisableBuyButton = false;
             changed = true;
         }
 
@@ -226,6 +237,89 @@ public class BookingSystemAdminController : BasePluginController
             Value = Convert.ToInt32(v).ToString(),
             Selected = Convert.ToInt32(v) == selectedId
         }).ToList();
+
+    private static IList<WeeklyScheduleRowModel> DefaultWeeklyHours()
+    {
+        var names = new[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+        return names.Select((name, i) => new WeeklyScheduleRowModel
+        {
+            DayOfWeek = i,
+            DayName = name,
+            IsOpen = i is >= 1 and <= 6,
+            StartTime = "09:00",
+            EndTime = "18:00"
+        }).ToList();
+    }
+
+    private async Task<IList<WeeklyScheduleRowModel>> LoadWeeklyHoursAsync(int resourceId)
+    {
+        var rows = DefaultWeeklyHours();
+        var schedules = await _bookingService.GetResourceSchedulesByResourceIdAsync(resourceId);
+        var weekly = schedules.Where(s => s.DayOfWeek.HasValue && !s.SpecificDateUtc.HasValue).ToList();
+        if (!weekly.Any())
+            return rows;
+
+        foreach (var row in rows)
+        {
+            var match = weekly.FirstOrDefault(s => s.DayOfWeek == row.DayOfWeek && s.IsAvailable);
+            if (match != null)
+            {
+                row.IsOpen = true;
+                row.StartTime = TimeSpan.FromMinutes(match.StartMinutes).ToString(@"hh\:mm");
+                row.EndTime = TimeSpan.FromMinutes(match.EndMinutes).ToString(@"hh\:mm");
+            }
+            else if (weekly.Any(s => s.DayOfWeek == row.DayOfWeek))
+            {
+                row.IsOpen = false;
+            }
+        }
+
+        return rows;
+    }
+
+    private async Task SaveWeeklyHoursAsync(int resourceId, IList<WeeklyScheduleRowModel> rows)
+    {
+        if (rows == null)
+            return;
+
+        var existing = (await _bookingService.GetResourceSchedulesByResourceIdAsync(resourceId))
+            .Where(s => s.DayOfWeek.HasValue && !s.SpecificDateUtc.HasValue)
+            .ToList();
+        foreach (var schedule in existing)
+            await _bookingService.DeleteResourceScheduleAsync(schedule);
+
+        foreach (var row in rows)
+        {
+            if (!row.IsOpen)
+                continue;
+            if (!TimeSpan.TryParse(row.StartTime, CultureInfo.InvariantCulture, out var start))
+                start = TimeSpan.FromHours(9);
+            if (!TimeSpan.TryParse(row.EndTime, CultureInfo.InvariantCulture, out var end))
+                end = TimeSpan.FromHours(18);
+            if (end <= start)
+                continue;
+
+            await _bookingService.InsertResourceScheduleAsync(new ResourceSchedule
+            {
+                ResourceId = resourceId,
+                IsAvailable = true,
+                DayOfWeek = row.DayOfWeek,
+                StartMinutes = (int)start.TotalMinutes,
+                EndMinutes = (int)end.TotalMinutes
+            });
+        }
+    }
+
+    private static string CalendarColor(BookingStatus status, BookingType type) => (status, type) switch
+    {
+        (BookingStatus.Cancelled, _) => "#94a3b8",
+        (BookingStatus.NoShow, _) => "#f43f5e",
+        (_, BookingType.Accommodation) => "#0f766e",
+        (_, BookingType.Event) => "#7c3aed",
+        (_, BookingType.Appointment) => "#0369a1",
+        (_, BookingType.Rental) => "#c2410c",
+        _ => "#0f766e"
+    };
 
     #endregion
 
@@ -481,6 +575,8 @@ public class BookingSystemAdminController : BasePluginController
         {
             EnablePlugin = _settings.EnablePlugin,
             UnpaidOrderHoldMinutes = _settings.UnpaidOrderHoldMinutes,
+            CartHoldMinutes = _settings.CartHoldMinutes,
+            ShowBookedTimeSlots = _settings.ShowBookedTimeSlots,
             EnableCustomerSelfReschedule = _settings.EnableCustomerSelfReschedule,
             RescheduleCutoffHours = _settings.RescheduleCutoffHours,
             EnableWaitlist = _settings.EnableWaitlist,
@@ -505,6 +601,8 @@ public class BookingSystemAdminController : BasePluginController
 
         _settings.EnablePlugin = model.EnablePlugin;
         _settings.UnpaidOrderHoldMinutes = model.UnpaidOrderHoldMinutes;
+        _settings.CartHoldMinutes = model.CartHoldMinutes;
+        _settings.ShowBookedTimeSlots = model.ShowBookedTimeSlots;
         _settings.EnableCustomerSelfReschedule = model.EnableCustomerSelfReschedule;
         _settings.RescheduleCutoffHours = model.RescheduleCutoffHours;
         _settings.EnableWaitlist = model.EnableWaitlist;
@@ -585,7 +683,13 @@ public class BookingSystemAdminController : BasePluginController
         if (!await CanManageAsync())
             return AccessDeniedView();
 
-        var model = new ResourceModel { Active = true, Capacity = 1, AvailableResourceTypes = EnumOptions<ResourceType>() };
+        var model = new ResourceModel
+        {
+            Active = true,
+            Capacity = 1,
+            AvailableResourceTypes = EnumOptions<ResourceType>(),
+            WeeklyHours = DefaultWeeklyHours()
+        };
         return View(ViewRoot + "ResourceCreate.cshtml", model);
     }
 
@@ -608,11 +712,13 @@ public class BookingSystemAdminController : BasePluginController
                 Active = model.Active
             };
             await _bookingService.InsertResourceAsync(resource);
+            await SaveWeeklyHoursAsync(resource.Id, model.WeeklyHours);
             _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.Resources.Added"));
             return RedirectToAction(nameof(Resources));
         }
 
         model.AvailableResourceTypes = EnumOptions<ResourceType>(model.ResourceTypeId);
+        model.WeeklyHours ??= DefaultWeeklyHours();
         return View(ViewRoot + "ResourceCreate.cshtml", model);
     }
 
@@ -635,7 +741,8 @@ public class BookingSystemAdminController : BasePluginController
             Sku = resource.Sku,
             Location = resource.Location,
             Active = resource.Active,
-            AvailableResourceTypes = EnumOptions<ResourceType>(resource.ResourceTypeId)
+            AvailableResourceTypes = EnumOptions<ResourceType>(resource.ResourceTypeId),
+            WeeklyHours = await LoadWeeklyHoursAsync(resource.Id)
         };
         return View(ViewRoot + "ResourceEdit.cshtml", model);
     }
@@ -660,11 +767,13 @@ public class BookingSystemAdminController : BasePluginController
             resource.Location = model.Location;
             resource.Active = model.Active;
             await _bookingService.UpdateResourceAsync(resource);
+            await SaveWeeklyHoursAsync(resource.Id, model.WeeklyHours);
             _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.Resources.Updated"));
             return RedirectToAction(nameof(Resources));
         }
 
         model.AvailableResourceTypes = EnumOptions<ResourceType>(model.ResourceTypeId);
+        model.WeeklyHours ??= await LoadWeeklyHoursAsync(resource.Id);
         return View(ViewRoot + "ResourceEdit.cshtml", model);
     }
 
@@ -1092,6 +1201,137 @@ public class BookingSystemAdminController : BasePluginController
 
     #endregion
 
+    #region Bookings
+
+    public async Task<IActionResult> Bookings()
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var model = new BookingSearchModel();
+        model.SetGridPageSize();
+        model.AvailableStatuses = new List<SelectListItem>
+        {
+            new() { Text = await _localizationService.GetResourceAsync("Admin.Common.All"), Value = "0" }
+        };
+        foreach (var item in EnumOptions<BookingStatus>())
+            model.AvailableStatuses.Add(item);
+        model.AvailableBookingTypes = new List<SelectListItem>
+        {
+            new() { Text = await _localizationService.GetResourceAsync("Admin.Common.All"), Value = "0" }
+        };
+        foreach (var item in EnumOptions<BookingType>())
+            model.AvailableBookingTypes.Add(item);
+
+        return View(ViewRoot + "Bookings.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> BookingList(BookingSearchModel searchModel)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var rows = await BuildAdminBookingRowsAsync(searchModel);
+        var paged = rows.ToPagedList(searchModel);
+        var model = new BookingListModel().PrepareToGrid(searchModel, paged, () => paged);
+        return Json(model);
+    }
+
+    public async Task<IActionResult> BookingsExport(string searchProductName, int searchStatusId, int searchBookingTypeId)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var rows = await BuildAdminBookingRowsAsync(new BookingSearchModel
+        {
+            SearchProductName = searchProductName,
+            SearchStatusId = searchStatusId,
+            SearchBookingTypeId = searchBookingTypeId
+        });
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Id,OrderId,Product,Customer,Type,Start,End,Status");
+        foreach (var row in rows)
+        {
+            sb.AppendLine(string.Join(",",
+                row.Id,
+                row.OrderId,
+                Csv(row.ProductName),
+                Csv(row.CustomerEmail),
+                Csv(row.BookingTypeName),
+                Csv(row.StartDate),
+                Csv(row.EndDate),
+                Csv(row.Status)));
+        }
+
+        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"bookings-{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> BookingCancel(int id)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var booking = await _bookingService.GetBookingOrderItemDetailsByIdAsync(id);
+        if (booking == null)
+            return Json(new { success = false });
+
+        booking.BookingStatus = BookingStatus.Cancelled;
+        await _bookingService.UpdateBookingOrderItemDetailsAsync(booking);
+        return new NullJsonResult();
+    }
+
+    private async Task<IList<AdminBookingModel>> BuildAdminBookingRowsAsync(BookingSearchModel searchModel)
+    {
+        var bookings = await _bookingService.GetAllBookingOrderItemsAsync(
+            status: searchModel.SearchStatusId > 0 ? (BookingStatus?)searchModel.SearchStatusId : null);
+
+        var rows = new List<AdminBookingModel>();
+        foreach (var booking in bookings)
+        {
+            var config = await _bookingService.GetBookingProductConfigByIdAsync(booking.BookingProductConfigId);
+            if (searchModel.SearchBookingTypeId > 0 && config?.BookingTypeId != searchModel.SearchBookingTypeId)
+                continue;
+
+            var orderItem = await _orderService.GetOrderItemByIdAsync(booking.OrderItemId);
+            var order = orderItem != null ? await _orderService.GetOrderByIdAsync(orderItem.OrderId) : null;
+            var product = orderItem != null ? await _productService.GetProductByIdAsync(orderItem.ProductId) : null;
+            var customer = order != null ? await _customerService.GetCustomerByIdAsync(order.CustomerId) : null;
+
+            if (!string.IsNullOrWhiteSpace(searchModel.SearchProductName) &&
+                product?.Name?.Contains(searchModel.SearchProductName, StringComparison.InvariantCultureIgnoreCase) != true)
+                continue;
+
+            rows.Add(new AdminBookingModel
+            {
+                Id = booking.Id,
+                OrderId = order?.Id ?? 0,
+                OrderItemId = booking.OrderItemId,
+                ProductName = product?.Name ?? $"#{booking.OrderItemId}",
+                CustomerEmail = customer?.Email ?? "",
+                BookingTypeName = config?.BookingType.ToString() ?? "",
+                StartDate = booking.StartDateTimeUtc.ToString("g"),
+                EndDate = booking.EndDateTimeUtc.ToString("g"),
+                Status = booking.BookingStatus.ToString(),
+                BookingStatusId = booking.BookingStatusId
+            });
+        }
+
+        return rows;
+    }
+
+    private static string Csv(string value)
+    {
+        value ??= "";
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        return value;
+    }
+
+    #endregion
+
     #region Calendar
 
     public async Task<IActionResult> Calendar()
@@ -1100,21 +1340,39 @@ public class BookingSystemAdminController : BasePluginController
             return AccessDeniedView();
 
         var bookings = await _bookingService.GetAllBookingOrderItemsAsync();
-        var model = new CalendarMatrixModel
+        var events = new List<CalendarEventItemModel>();
+        foreach (var booking in bookings.Where(b => b.BookingStatus != BookingStatus.Cancelled))
         {
-            Events = bookings.Select(b => new CalendarEventItemModel
+            var config = await _bookingService.GetBookingProductConfigByIdAsync(booking.BookingProductConfigId);
+            var orderItem = await _orderService.GetOrderItemByIdAsync(booking.OrderItemId);
+            var product = orderItem != null ? await _productService.GetProductByIdAsync(orderItem.ProductId) : null;
+            var order = orderItem != null ? await _orderService.GetOrderByIdAsync(orderItem.OrderId) : null;
+            var customer = order != null ? await _customerService.GetCustomerByIdAsync(order.CustomerId) : null;
+            var resource = booking.ResourceId.HasValue
+                ? await _bookingService.GetResourceByIdAsync(booking.ResourceId.Value)
+                : null;
+            var type = config?.BookingType ?? BookingType.Rental;
+            var productName = product?.Name ?? "Booking";
+            events.Add(new CalendarEventItemModel
             {
-                Id = b.Id,
-                Title = $"Booking #{b.OrderItemId}",
-                Start = b.StartDateTimeUtc.ToString("s"),
-                End = b.EndDateTimeUtc.ToString("s"),
-                ResourceId = b.ResourceId,
-                Status = b.BookingStatus.ToString(),
-                Color = b.BookingStatus == BookingStatus.Confirmed ? "#28a745" : "#ffc107"
-            }).ToList()
-        };
+                Id = booking.Id,
+                Title = productName,
+                ProductName = productName,
+                Start = booking.StartDateTimeUtc.ToString("s"),
+                End = booking.EndDateTimeUtc.ToString("s"),
+                ResourceId = booking.ResourceId,
+                ResourceName = resource?.Name,
+                Status = booking.BookingStatus.ToString(),
+                Color = CalendarColor(booking.BookingStatus, type),
+                Url = orderItem != null ? $"/Admin/Order/Edit/{orderItem.OrderId}" : null,
+                BookingTypeId = (int)type,
+                BookingTypeName = type.ToString(),
+                CustomerEmail = customer?.Email,
+                UsesTimeSlots = config?.SlotLengthMinutes > 0
+            });
+        }
 
-        return View(ViewRoot + "Calendar.cshtml", model);
+        return View(ViewRoot + "Calendar.cshtml", new CalendarMatrixModel { Events = events });
     }
 
     #endregion

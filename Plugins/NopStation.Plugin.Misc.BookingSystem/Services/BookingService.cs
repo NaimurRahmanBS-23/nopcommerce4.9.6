@@ -2,6 +2,7 @@ using Nop.Core.Domain.Catalog;
 using Nop.Data;
 using Nop.Services.Catalog;
 using NopStation.Plugin.Misc.BookingSystem.Domains;
+using NopStation.Plugin.Misc.BookingSystem.Models;
 
 namespace NopStation.Plugin.Misc.BookingSystem.Services;
 
@@ -20,7 +21,9 @@ public class BookingService : IBookingService
     private readonly IRepository<BookingAddonExtra> _addonExtraRepository;
     private readonly IRepository<BookingOrderItemDetails> _orderItemDetailsRepository;
     private readonly IRepository<BookingWaitlistEntry> _waitlistRepository;
+    private readonly IRepository<BookingCartHold> _cartHoldRepository;
     private readonly IRepository<Product> _productRepository;
+    private readonly BookingSystemSettings _settings;
 
     #endregion
 
@@ -35,7 +38,9 @@ public class BookingService : IBookingService
         IRepository<BookingAddonExtra> addonExtraRepository,
         IRepository<BookingOrderItemDetails> orderItemDetailsRepository,
         IRepository<BookingWaitlistEntry> waitlistRepository,
-        IRepository<Product> productRepository)
+        IRepository<BookingCartHold> cartHoldRepository,
+        IRepository<Product> productRepository,
+        BookingSystemSettings settings)
     {
         _configRepository = configRepository;
         _resourceRepository = resourceRepository;
@@ -45,7 +50,9 @@ public class BookingService : IBookingService
         _addonExtraRepository = addonExtraRepository;
         _orderItemDetailsRepository = orderItemDetailsRepository;
         _waitlistRepository = waitlistRepository;
+        _cartHoldRepository = cartHoldRepository;
         _productRepository = productRepository;
+        _settings = settings;
     }
 
     #endregion
@@ -255,7 +262,7 @@ public class BookingService : IBookingService
 
     #region Availability & Pricing Engine
 
-    public async Task<IList<DateTime>> GetAvailableSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc)
+    public async Task<IList<DateTime>> GetAvailableSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc, int? excludeCustomerId = null, int requestedDurationMinutes = 0)
     {
         var config = await GetBookingProductConfigByProductIdAsync(productId);
         if (config == null || !config.Enabled)
@@ -276,7 +283,7 @@ public class BookingService : IBookingService
             while (day < lastDay)
             {
                 var dayEnd = day.AddDays(1);
-                if (day >= leadTimeThreshold.Date && await IsSlotAvailableAsync(productId, day, dayEnd))
+                if (day >= leadTimeThreshold.Date && await IsSlotAvailableAsync(productId, day, dayEnd, excludeCustomerId: excludeCustomerId))
                     slots.Add(day);
                 day = day.AddDays(1);
             }
@@ -284,10 +291,25 @@ public class BookingService : IBookingService
             return slots;
         }
 
+        var timed = await GetTimedSlotsAsync(productId, startDateUtc, endDateUtc, excludeCustomerId, requestedDurationMinutes);
+        return timed.Where(s => s.IsAvailable).Select(s => s.StartUtc).ToList();
+    }
+
+    public async Task<IList<BookingSlotInfo>> GetTimedSlotsAsync(int productId, DateTime startDateUtc, DateTime endDateUtc, int? excludeCustomerId = null, int requestedDurationMinutes = 0)
+    {
+        var config = await GetBookingProductConfigByProductIdAsync(productId);
+        if (config == null || !config.Enabled || config.SlotLengthMinutes <= 0)
+            return new List<BookingSlotInfo>();
+
+        if (endDateUtc <= startDateUtc)
+            return new List<BookingSlotInfo>();
+
+        var slotMinutes = config.SlotLengthMinutes;
+        var durationMinutes = ResolveTimedDurationMinutes(config, requestedDurationMinutes);
+        var leadTimeThreshold = DateTime.UtcNow.AddHours(config.LeadTimeHours);
+        var capacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
         var windows = await GetWorkingWindowsAsync(config, startDateUtc, endDateUtc);
-        var durationMinutes = Math.Max(
-            slotMinutes,
-            config.MinDuration > 0 ? config.MinDuration * 60 : slotMinutes);
+        var result = new List<BookingSlotInfo>();
 
         foreach (var window in windows)
         {
@@ -295,22 +317,63 @@ public class BookingService : IBookingService
             while (current.AddMinutes(durationMinutes) <= window.EndUtc)
             {
                 var slotEnd = current.AddMinutes(durationMinutes);
-                if (current >= leadTimeThreshold &&
-                    current >= startDateUtc &&
-                    current < endDateUtc &&
-                    await IsSlotAvailableAsync(productId, current, slotEnd))
+                if (current >= leadTimeThreshold && current >= startDateUtc && current < endDateUtc)
                 {
-                    slots.Add(current);
+                    var used = await GetUsedCapacityAsync(config, current, slotEnd, excludeCustomerId);
+                    result.Add(new BookingSlotInfo
+                    {
+                        StartUtc = current,
+                        EndUtc = slotEnd,
+                        Capacity = capacity,
+                        BookedQuantity = used
+                    });
                 }
 
                 current = current.AddMinutes(slotMinutes);
             }
         }
 
-        return slots;
+        return result;
     }
 
-    public async Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1)
+    public async Task<IDictionary<string, int>> GetMonthAvailabilityAsync(int productId, int year, int month, int? excludeCustomerId = null, int requestedDurationMinutes = 0)
+    {
+        if (year < 2000 || month is < 1 or > 12)
+            return new Dictionary<string, int>();
+
+        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddMonths(1);
+        var slots = await GetAvailableSlotsAsync(productId, start, end, excludeCustomerId, requestedDurationMinutes);
+
+        return slots
+            .GroupBy(s => s.ToString("yyyy-MM-dd"))
+            .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    public async Task<(IDictionary<string, int> OpenDays, IDictionary<string, int> BookedDays)> GetMonthSlotCountsAsync(int productId, int year, int month, int? excludeCustomerId = null, int requestedDurationMinutes = 0)
+    {
+        if (year < 2000 || month is < 1 or > 12)
+            return (new Dictionary<string, int>(), new Dictionary<string, int>());
+
+        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddMonths(1);
+        var timed = await GetTimedSlotsAsync(productId, start, end, excludeCustomerId, requestedDurationMinutes);
+        if (timed.Count == 0)
+        {
+            var openOnly = await GetMonthAvailabilityAsync(productId, year, month, excludeCustomerId, requestedDurationMinutes);
+            return (openOnly, new Dictionary<string, int>());
+        }
+
+        var open = timed.Where(s => s.IsAvailable)
+            .GroupBy(s => s.StartUtc.ToString("yyyy-MM-dd"))
+            .ToDictionary(g => g.Key, g => g.Count());
+        var booked = timed.Where(s => !s.IsAvailable)
+            .GroupBy(s => s.StartUtc.ToString("yyyy-MM-dd"))
+            .ToDictionary(g => g.Key, g => g.Count());
+        return (open, booked);
+    }
+
+    public async Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null)
     {
         var config = await GetBookingProductConfigByProductIdAsync(productId);
         if (config == null || !config.Enabled)
@@ -345,23 +408,176 @@ public class BookingService : IBookingService
                 return false;
         }
 
-        // Existing bookings overlapping this slot + buffer time
+        var usedCapacity = await GetUsedCapacityAsync(config, startUtc, endUtc, excludeCustomerId);
+        var maxCapacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
+        if (usedCapacity + quantity > maxCapacity)
+            return false;
+
+        return true;
+    }
+
+    public async Task<(bool Success, DateTime? ExpiresAtUtc)> TryPlaceCartHoldAsync(
+        int customerId, int storeId, int productId, DateTime startUtc, DateTime endUtc, int quantity, int? shoppingCartItemId = null)
+    {
+        var config = await GetBookingProductConfigByProductIdAsync(productId);
+        if (config == null || !config.Enabled)
+            return (false, null);
+
+        await ReleaseExpiredCartHoldsAsync();
+        await ReleaseCartHoldsForCustomerAsync(customerId, storeId, productId);
+
+        if (!await IsSlotAvailableAsync(productId, startUtc, endUtc, quantity, customerId))
+            return (false, null);
+
+        var holdMinutes = GetCartHoldMinutes(config.BookingType);
+        var now = DateTime.UtcNow;
+        var hold = new BookingCartHold
+        {
+            CustomerId = customerId,
+            StoreId = storeId,
+            ProductId = productId,
+            BookingProductConfigId = config.Id,
+            ShoppingCartItemId = shoppingCartItemId,
+            StartDateTimeUtc = startUtc,
+            EndDateTimeUtc = endUtc,
+            Quantity = Math.Max(1, quantity),
+            CreatedOnUtc = now,
+            ExpiresAtUtc = now.AddMinutes(holdMinutes)
+        };
+        await _cartHoldRepository.InsertAsync(hold);
+
+        var maxCapacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
+        var buffer = TimeSpan.FromMinutes(config.BufferTimeMinutes);
+        var used = (await _orderItemDetailsRepository.Table
+                .Where(b => b.BookingProductConfigId == config.Id
+                         && b.BookingStatusId != (int)BookingStatus.Cancelled
+                         && b.StartDateTimeUtc < endUtc.Add(buffer)
+                         && b.EndDateTimeUtc > startUtc.Subtract(buffer))
+                .ToListAsync())
+            .Sum(ParseBookedQuantity);
+        used += await GetActiveHoldQuantityAsync(config.Id, startUtc.Subtract(buffer), endUtc.Add(buffer), excludeCustomerId: null);
+        if (used > maxCapacity)
+        {
+            await _cartHoldRepository.DeleteAsync(hold);
+            return (false, null);
+        }
+
+        return (true, hold.ExpiresAtUtc);
+    }
+
+    public async Task ReleaseCartHoldsForCustomerAsync(int customerId, int storeId, int? productId = null)
+    {
+        var query = _cartHoldRepository.Table.Where(h => h.CustomerId == customerId && h.StoreId == storeId);
+        if (productId.HasValue)
+            query = query.Where(h => h.ProductId == productId.Value);
+
+        var holds = await query.ToListAsync();
+        foreach (var hold in holds)
+            await _cartHoldRepository.DeleteAsync(hold);
+    }
+
+    public async Task ReleaseCartHoldByShoppingCartItemIdAsync(int shoppingCartItemId)
+    {
+        var holds = await _cartHoldRepository.Table
+            .Where(h => h.ShoppingCartItemId == shoppingCartItemId)
+            .ToListAsync();
+        foreach (var hold in holds)
+            await _cartHoldRepository.DeleteAsync(hold);
+    }
+
+    public async Task ReleaseExpiredCartHoldsAsync()
+    {
+        var now = DateTime.UtcNow;
+        var expired = await _cartHoldRepository.Table
+            .Where(h => h.ExpiresAtUtc <= now)
+            .ToListAsync();
+        foreach (var hold in expired)
+            await _cartHoldRepository.DeleteAsync(hold);
+    }
+
+    public async Task<IList<BookingCartHold>> GetActiveCartHoldsForCustomerAsync(int customerId, int storeId)
+    {
+        var now = DateTime.UtcNow;
+        return await _cartHoldRepository.Table
+            .Where(h => h.CustomerId == customerId && h.StoreId == storeId && h.ExpiresAtUtc > now)
+            .OrderBy(h => h.ExpiresAtUtc)
+            .ToListAsync();
+    }
+
+    public async Task<BookingCartHold> GetActiveCartHoldAsync(int customerId, int storeId, int productId, int shoppingCartItemId)
+    {
+        var now = DateTime.UtcNow;
+        var query = _cartHoldRepository.Table.Where(h =>
+            h.CustomerId == customerId
+            && h.StoreId == storeId
+            && h.ExpiresAtUtc > now);
+
+        if (shoppingCartItemId > 0)
+        {
+            var byItem = await query.FirstOrDefaultAsync(h => h.ShoppingCartItemId == shoppingCartItemId);
+            if (byItem != null)
+                return byItem;
+        }
+
+        return await query.FirstOrDefaultAsync(h => h.ProductId == productId);
+    }
+
+    private async Task<int> GetActiveHoldQuantityAsync(int configId, DateTime searchStart, DateTime searchEnd, int? excludeCustomerId)
+    {
+        var now = DateTime.UtcNow;
+        var query = _cartHoldRepository.Table.Where(h =>
+            h.BookingProductConfigId == configId
+            && h.ExpiresAtUtc > now
+            && h.StartDateTimeUtc < searchEnd
+            && h.EndDateTimeUtc > searchStart);
+
+        if (excludeCustomerId.HasValue)
+            query = query.Where(h => h.CustomerId != excludeCustomerId.Value);
+
+        var holds = await query.ToListAsync();
+        return holds.Sum(h => Math.Max(1, h.Quantity));
+    }
+
+    private async Task<int> GetUsedCapacityAsync(BookingProductConfig config, DateTime startUtc, DateTime endUtc, int? excludeCustomerId)
+    {
         var buffer = TimeSpan.FromMinutes(config.BufferTimeMinutes);
         var searchStart = startUtc.Subtract(buffer);
         var searchEnd = endUtc.Add(buffer);
 
-        var activeBookings = await _orderItemDetailsRepository.Table
+        var overlapping = await _orderItemDetailsRepository.Table
             .Where(b => b.BookingProductConfigId == config.Id
                      && b.BookingStatusId != (int)BookingStatus.Cancelled
                      && b.StartDateTimeUtc < searchEnd
                      && b.EndDateTimeUtc > searchStart)
-            .CountAsync();
+            .ToListAsync();
 
-        var maxCapacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
-        if (activeBookings + quantity > maxCapacity)
-            return false;
+        return overlapping.Sum(ParseBookedQuantity)
+               + await GetActiveHoldQuantityAsync(config.Id, searchStart, searchEnd, excludeCustomerId);
+    }
 
-        return true;
+    private static int ResolveTimedDurationMinutes(BookingProductConfig config, int requestedDurationMinutes)
+    {
+        var slotMinutes = config.SlotLengthMinutes > 0 ? config.SlotLengthMinutes : 60;
+        var duration = requestedDurationMinutes > 0
+            ? requestedDurationMinutes
+            : Math.Max(slotMinutes, config.MinDuration > 0 ? config.MinDuration * 60 : slotMinutes);
+
+        duration = Math.Max(duration, slotMinutes);
+        if (config.MinDuration > 0)
+            duration = Math.Max(duration, config.MinDuration * 60);
+        if (config.MaxDuration > 0)
+            duration = Math.Min(duration, config.MaxDuration * 60);
+
+        return duration;
+    }
+
+    private int GetCartHoldMinutes(BookingType type)
+    {
+        var configured = _settings.CartHoldMinutes > 0 ? _settings.CartHoldMinutes : 15;
+        // Rooms and rentals need a longer exclusive window; appointments/events can be shorter.
+        return type is BookingType.Accommodation or BookingType.Rental
+            ? Math.Max(configured, 15)
+            : configured;
     }
 
     private async Task<bool> IsWithinWorkingHoursAsync(BookingProductConfig config, DateTime startUtc, DateTime endUtc)
@@ -452,6 +668,23 @@ public class BookingService : IBookingService
         }
 
         return windows;
+    }
+
+    private static int ParseBookedQuantity(BookingOrderItemDetails booking)
+    {
+        if (string.IsNullOrWhiteSpace(booking.AttendeeDataJson))
+            return 1;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(booking.AttendeeDataJson);
+            if (doc.RootElement.TryGetProperty("Quantity", out var qty) && qty.TryGetInt32(out var value) && value > 0)
+                return value;
+        }
+        catch
+        {
+            // ignore malformed payload
+        }
+        return 1;
     }
 
     private static bool MatchesDay(ResourceSchedule schedule, DateTime dayUtc, int dayOfWeek)
@@ -547,6 +780,11 @@ public class BookingService : IBookingService
     #endregion
 
     #region Booking Order Items
+
+    public async Task<BookingOrderItemDetails> GetBookingOrderItemDetailsByIdAsync(int id)
+    {
+        return await _orderItemDetailsRepository.GetByIdAsync(id);
+    }
 
     public async Task<BookingOrderItemDetails> GetBookingOrderItemDetailsByOrderItemIdAsync(int orderItemId)
     {

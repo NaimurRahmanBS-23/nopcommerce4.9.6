@@ -18,6 +18,15 @@ public class BookingSystemSettings : ISettings
     /// <summary>Gets or sets how many minutes a held slot is kept before being released if the order is unpaid (default 30)</summary>
     public int UnpaidOrderHoldMinutes { get; set; } = 30;
 
+    /// <summary>Gets or sets how many minutes a cart hold blocks inventory before it is released if checkout is not completed</summary>
+    public int CartHoldMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// When true, fully booked times still appear on the picker marked as Booked.
+    /// When false, booked times are hidden and only open times are listed.
+    /// </summary>
+    public bool ShowBookedTimeSlots { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether customers may self-reschedule from their account</summary>
     public bool EnableCustomerSelfReschedule { get; set; }
 

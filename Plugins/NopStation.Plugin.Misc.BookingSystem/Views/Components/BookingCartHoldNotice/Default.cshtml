@@ -1,0 +1,135 @@
+@model NopStation.Plugin.Misc.BookingSystem.Models.BookingCartHoldNoticeModel
+
+<style>
+    .bk-hold-banner {
+        font-family: "DM Sans", system-ui, sans-serif;
+        background: #fff7ed;
+        border: 1px solid #fdba74;
+        border-left: 4px solid #c2410c;
+        border-radius: 12px;
+        padding: 0.85rem 1.05rem;
+        margin: 0 0 1.1rem;
+        color: #1c1917;
+    }
+    .bk-hold-banner.is-expired {
+        background: #fef2f2;
+        border-color: #fca5a5;
+        border-left-color: #b91c1c;
+    }
+    .bk-hold-banner__title {
+        font-weight: 700;
+        font-size: 0.95rem;
+        margin: 0 0 0.2rem;
+    }
+    .bk-hold-banner.is-expired .bk-hold-banner__title { color: #991b1b; }
+    .bk-hold-banner__text { margin: 0; font-size: 0.9rem; line-height: 1.45; }
+    .bk-line-hold {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin-top: 0.4rem;
+        padding: 0.28rem 0.55rem;
+        border-radius: 999px;
+        background: #fff7ed;
+        border: 1px solid #fdba74;
+        color: #9a3412;
+        font-size: 0.78rem;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+    .bk-line-hold.is-expired {
+        background: #fef2f2;
+        border-color: #fca5a5;
+        color: #991b1b;
+        white-space: normal;
+    }
+    .bk-line-hold__clock { font-variant-numeric: tabular-nums; }
+    .bk-line-hold a { color: inherit; text-decoration: underline; }
+</style>
+
+@if (Model.HasExpiredItems)
+{
+    <div class="bk-hold-banner is-expired">
+        <p class="bk-hold-banner__title">@Model.Title</p>
+        <p class="bk-hold-banner__text">@Model.WarningText</p>
+    </div>
+}
+
+<script>
+(function () {
+    var items = @Html.Raw(string.IsNullOrEmpty(Model.ItemsJson) ? "[]" : Model.ItemsJson);
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function formatLeft(sec) {
+        return Math.floor(sec / 60) + ':' + pad(sec % 60);
+    }
+    function findRow(item) {
+        var byQty = document.getElementById('itemquantity' + item.shoppingCartItemId);
+        if (byQty) return byQty.closest('tr');
+        var byRemove = document.getElementById('removefromcart' + item.shoppingCartItemId);
+        if (byRemove) return byRemove.closest('tr');
+        if (!item.productUrl) return null;
+        var links = document.querySelectorAll('table.cart a.product-name');
+        for (var i = 0; i < links.length; i++) {
+            var href = links[i].getAttribute('href') || '';
+            if (href.indexOf(item.productUrl) !== -1)
+                return links[i].closest('tr');
+        }
+        return null;
+    }
+    function hideCheckout() {
+        document.querySelectorAll('.checkout-button, #checkout, .confirm-order-next-step-button').forEach(function (btn) {
+            btn.style.display = 'none';
+        });
+    }
+    function renderHold(el, item) {
+        if (item.expired || item.remainingSeconds <= 0) {
+            el.classList.add('is-expired');
+            el.innerHTML = 'Hold expired — <a href="' + (item.productUrl || '#') + '">Book again</a>';
+            hideCheckout();
+            return;
+        }
+        el.classList.remove('is-expired');
+        el.innerHTML = 'Pay within <span class="bk-line-hold__clock">' + formatLeft(item.remainingSeconds) + '</span>';
+    }
+    function mount() {
+        items.forEach(function (item) {
+            var row = findRow(item);
+            if (!row) return;
+            var cell = row.querySelector('td.product') || row.querySelector('.product');
+            if (!cell) return;
+            var el = cell.querySelector('.bk-line-hold');
+            if (!el) {
+                el = document.createElement('div');
+                el.className = 'bk-line-hold';
+                cell.appendChild(el);
+            }
+            el.setAttribute('data-book-url', item.productUrl || '');
+            renderHold(el, item);
+        });
+    }
+    function tick() {
+        var justExpired = false;
+        items.forEach(function (item) {
+            if (item.expired) return;
+            item.remainingSeconds -= 1;
+            if (item.remainingSeconds <= 0) {
+                item.expired = true;
+                justExpired = true;
+            }
+        });
+        mount();
+        if (justExpired && !window.__bkHoldReload) {
+            window.__bkHoldReload = true;
+            setTimeout(function () { window.location.reload(); }, 800);
+            return;
+        }
+        setTimeout(tick, 1000);
+    }
+    if (!window.__bkHoldBound) {
+        window.__bkHoldBound = true;
+        mount();
+        setTimeout(tick, 1000);
+    }
+})();
+</script>

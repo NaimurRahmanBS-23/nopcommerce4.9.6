@@ -17,6 +17,10 @@ public record CustomerBookingItemModel
     public string BookingStatus { get; set; }
     public string PassGuid { get; set; }
     public bool CanReschedule { get; set; }
+    public int BookingId { get; set; }
+    public string BookingTypeName { get; set; }
+    public int GuestCount { get; set; }
+    public int Quantity { get; set; } = 1;
 }
 
 public record DigitalPassModel : BaseNopModel
