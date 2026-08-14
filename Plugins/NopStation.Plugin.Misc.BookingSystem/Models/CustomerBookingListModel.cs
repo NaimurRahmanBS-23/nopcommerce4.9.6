@@ -5,6 +5,18 @@ namespace NopStation.Plugin.Misc.BookingSystem.Models;
 public record CustomerBookingListModel : BaseNopModel
 {
     public List<CustomerBookingItemModel> Bookings { get; set; } = new();
+
+    public List<CustomerWaitlistItemModel> Waitlist { get; set; } = new();
+}
+
+public record CustomerWaitlistItemModel
+{
+    public string ProductName { get; set; }
+    public string ProductUrl { get; set; }
+    public string SlotSummary { get; set; }
+    public string Status { get; set; }
+    public string StatusCss { get; set; }
+    public string ClaimUrl { get; set; }
 }
 
 public record CustomerBookingItemModel
@@ -21,6 +33,12 @@ public record CustomerBookingItemModel
     public string BookingTypeName { get; set; }
     public int GuestCount { get; set; }
     public int Quantity { get; set; } = 1;
+    public string SlotSummary { get; set; }
+    public string ProductUrl { get; set; }
+    public string OrderUrl { get; set; }
+    public bool CanCancel { get; set; }
+    public bool UsesTimeSlots { get; set; }
+    public string StatusCss { get; set; }
 }
 
 public record DigitalPassModel : BaseNopModel
@@ -34,4 +52,6 @@ public record DigitalPassModel : BaseNopModel
     public string PassStatus { get; set; }
     public string QrCodeDataUrl { get; set; }
     public string EncryptedSignature { get; set; }
+    public string SlotSummary { get; set; }
+    public string BookingTypeName { get; set; }
 }

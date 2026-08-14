@@ -8,6 +8,7 @@ using Nop.Services.Common;
 using Nop.Services.Customers;
 using Nop.Services.Localization;
 using Nop.Services.Orders;
+using Nop.Services.Seo;
 using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Mvc.Filters;
 using NopStation.Plugin.Misc.BookingSystem.Domains;
@@ -31,6 +32,7 @@ public class BookingPublicController : BasePluginController
     private readonly IShoppingCartService _shoppingCartService;
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IOrderService _orderService;
+    private readonly IUrlRecordService _urlRecordService;
     private readonly BookingSystemSettings _settings;
 
     #endregion
@@ -49,6 +51,7 @@ public class BookingPublicController : BasePluginController
         IShoppingCartService shoppingCartService,
         IGenericAttributeService genericAttributeService,
         IOrderService orderService,
+        IUrlRecordService urlRecordService,
         BookingSystemSettings settings)
     {
         _bookingService = bookingService;
@@ -62,6 +65,7 @@ public class BookingPublicController : BasePluginController
         _shoppingCartService = shoppingCartService;
         _genericAttributeService = genericAttributeService;
         _orderService = orderService;
+        _urlRecordService = urlRecordService;
         _settings = settings;
     }
 
@@ -184,12 +188,20 @@ public class BookingPublicController : BasePluginController
         if (!TryParseBookingDateUtc(request.StartDate, out var startUtc) || !TryParseBookingDateUtc(request.EndDate, out var endUtc))
             return Json(new { success = false, message = "Invalid date format." });
 
+        if (request.Quantity < 1)
+            return Json(new { success = false, message = "Quantity must be at least 1." });
+
+        var config = await _bookingService.GetBookingProductConfigByProductIdAsync(request.ProductId);
+        var quantity = request.Quantity;
+        if (config?.AvailableQuantity > 0 && quantity > config.AvailableQuantity)
+            return Json(new { success = false, message = "Requested quantity is more than available." });
+
         var price = await _bookingService.CalculateBookingPriceAsync(
             request.ProductId,
             startUtc,
             endUtc,
             request.SelectedAddonIds,
-            request.Quantity);
+            quantity);
 
         return Json(new BookingPriceCalculationResultModel
         {
@@ -221,10 +233,22 @@ public class BookingPublicController : BasePluginController
         if (config == null || !config.Enabled)
             return Json(new { success = false, message = "This product is not bookable." });
 
-        var quantity = Math.Max(1, request.Quantity);
+        var quantity = request.Quantity;
+        if (quantity < 1)
+            return Json(new { success = false, message = "Quantity must be at least 1." });
         var customerForHold = await _workContext.GetCurrentCustomerAsync();
         if (!await _bookingService.IsSlotAvailableAsync(product.Id, startUtc, endUtc, quantity, customerForHold?.Id))
             return Json(new { success = false, message = "Selected slot is not available." });
+
+        if (config.BookingType == BookingType.Event)
+        {
+            var ticketCap = Math.Max(quantity, config.AvailableQuantity > 0 ? config.AvailableQuantity : 1);
+            if (product.OrderMaximumQuantity < ticketCap)
+            {
+                product.OrderMaximumQuantity = ticketCap;
+                await _productService.UpdateProductAsync(product);
+            }
+        }
 
         if (!product.IsRental)
         {
@@ -246,13 +270,28 @@ public class BookingPublicController : BasePluginController
         foreach (var oldItem in existingLines)
             await _shoppingCartService.DeleteShoppingCartItemAsync(oldItem);
 
+        var addonIds = request.SelectedAddonIds ?? new List<int>();
+        var totalPrice = await _bookingService.CalculateBookingPriceAsync(
+            product.Id, startUtc, endUtc, addonIds, quantity);
+        var unitPrice = Math.Round(totalPrice / Math.Max(1, quantity), 2);
+
+        if (!product.CustomerEntersPrice
+            || product.MinimumCustomerEnteredPrice > unitPrice
+            || product.MaximumCustomerEnteredPrice < unitPrice)
+        {
+            product.CustomerEntersPrice = true;
+            product.MinimumCustomerEnteredPrice = decimal.Zero;
+            product.MaximumCustomerEnteredPrice = Math.Max(product.MaximumCustomerEnteredPrice, Math.Max(unitPrice, 1_000_000m));
+            await _productService.UpdateProductAsync(product);
+        }
+
         var warnings = await _shoppingCartService.AddToCartAsync(
             customer,
             product,
             ShoppingCartType.ShoppingCart,
             store.Id,
             attributesXml: null,
-            customerEnteredPrice: decimal.Zero,
+            customerEnteredPrice: unitPrice,
             rentalStartDate: rentalStart,
             rentalEndDate: rentalEnd,
             quantity: quantity);
@@ -266,13 +305,17 @@ public class BookingPublicController : BasePluginController
             .OrderByDescending(i => i.Id)
             .FirstOrDefault();
 
-        var hold = await _bookingService.TryPlaceCartHoldAsync(
-            customer.Id, store.Id, product.Id, startUtc, endUtc, quantity, addedItem?.Id);
-        if (!hold.Success)
+        var useHoldTimer = _settings.EnableCartHoldTimer && config.EnableCartHoldTimer;
+        if (useHoldTimer)
         {
-            if (addedItem != null)
-                await _shoppingCartService.DeleteShoppingCartItemAsync(addedItem);
-            return Json(new { success = false, message = "That slot was just taken. Please pick another date or time." });
+            var hold = await _bookingService.TryPlaceCartHoldAsync(
+                customer.Id, store.Id, product.Id, startUtc, endUtc, quantity, addedItem?.Id);
+            if (!hold.Success)
+            {
+                if (addedItem != null)
+                    await _shoppingCartService.DeleteShoppingCartItemAsync(addedItem);
+                return Json(new { success = false, message = "That slot was just taken. Please pick another date or time." });
+            }
         }
 
         var selections = await _genericAttributeService.GetAttributeAsync<string>(customer, BookingSystemDefaults.BookingCartSelectionsAttribute, store.Id)
@@ -284,31 +327,43 @@ public class BookingPublicController : BasePluginController
             ProductId = product.Id,
             StartDateUtc = startUtc,
             EndDateUtc = endUtc,
-            SelectedAddonIds = request.SelectedAddonIds ?? new List<int>(),
+            SelectedAddonIds = addonIds,
             Quantity = quantity,
             GuestCount = Math.Max(0, request.GuestCount)
         });
         await _genericAttributeService.SaveAttributeAsync(customer, BookingSystemDefaults.BookingCartSelectionsAttribute, JsonSerializer.Serialize(list), store.Id);
 
-        var holdMinutes = _settings.CartHoldMinutes > 0 ? _settings.CartHoldMinutes : 15;
-        if (config.BookingType is BookingType.Accommodation or BookingType.Rental)
-            holdMinutes = Math.Max(holdMinutes, 15);
+        string message;
+        if (useHoldTimer)
+        {
+            var holdMinutes = _settings.CartHoldMinutes > 0 ? _settings.CartHoldMinutes : 15;
+            if (config.BookingType is BookingType.Accommodation or BookingType.Rental)
+                holdMinutes = Math.Max(holdMinutes, 15);
 
-        var holdWarning = await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Cart.HoldWarning");
-        if (string.IsNullOrWhiteSpace(holdWarning) || holdWarning.StartsWith("NopStation.Plugins.BookingSystem.", StringComparison.Ordinal))
-            holdWarning = "If you do not place the order and pay within {0} minutes, this booking will be released and someone else can take the slot.";
+            var holdWarning = await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Cart.HoldWarning");
+            if (string.IsNullOrWhiteSpace(holdWarning) || holdWarning.StartsWith("NopStation.Plugins.BookingSystem.", StringComparison.Ordinal))
+                holdWarning = "If you do not place the order and pay within {0} minutes, this booking will be released and someone else can take the slot.";
+            message = string.Format(holdWarning, holdMinutes);
+        }
+        else
+        {
+            var added = await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Cart.Added");
+            message = string.IsNullOrWhiteSpace(added) || added.StartsWith("NopStation.Plugins.BookingSystem.", StringComparison.Ordinal)
+                ? "Added to your cart."
+                : added;
+        }
 
         return Json(new
         {
             success = true,
-            message = string.Format(holdWarning, holdMinutes),
+            message,
             redirectUrl = "/cart"
         });
     }
 
     [HttpPost]
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> JoinWaitlist(int productId, DateTime requestedStart)
+    public async Task<IActionResult> JoinWaitlist(int productId, string requestedStart, string requestedEnd = null)
     {
         var customer = await _workContext.GetCurrentCustomerAsync();
         if (customer == null || !await _customerService.IsRegisteredAsync(customer))
@@ -318,10 +373,24 @@ public class BookingPublicController : BasePluginController
         if (config == null)
             return Json(new { success = false, message = "Product configuration not found." });
 
+        if (!TryParseBookingDateUtc(requestedStart, out var startUtc))
+            return Json(new { success = false, message = "Pick a date or session first." });
+
+        if (startUtc < DateTime.UtcNow)
+            return Json(new { success = false, message = "That session has already started." });
+
+        DateTime? endUtc = TryParseBookingDateUtc(requestedEnd, out var parsedEnd) ? parsedEnd : null;
+        var slotEnd = endUtc ?? (config.SlotLengthMinutes > 0
+            ? startUtc.AddMinutes(Math.Max(config.SlotLengthMinutes, 60))
+            : startUtc.AddDays(1));
+
+        if (await _bookingService.IsSlotAvailableAsync(productId, startUtc, slotEnd, 1, customer.Id))
+            return Json(new { success = false, message = "This session still has open seats. Book it instead of joining the waitlist." });
+
         try
         {
-            await _waitlistService.JoinWaitlistAsync(customer.Id, config.Id, requestedStart.ToUniversalTime());
-            return Json(new { success = true, message = "Successfully joined the waitlist! We will notify you when a slot opens." });
+            await _waitlistService.JoinWaitlistAsync(customer.Id, config.Id, startUtc, endUtc);
+            return Json(new { success = true, message = "You're on the waitlist. We'll email you if a seat opens." });
         }
         catch (Exception ex)
         {
@@ -332,11 +401,23 @@ public class BookingPublicController : BasePluginController
     [HttpGet]
     public async Task<IActionResult> ClaimSlot(string token)
     {
+        var entry = await _waitlistService.GetWaitlistEntryByTokenAsync(token);
+        if (entry == null)
+            return Content("Waitlist claim token is invalid or has expired.");
+
         var success = await _waitlistService.ClaimWaitlistOfferAsync(token);
         if (!success)
             return Content("Waitlist claim token is invalid or has expired.");
 
-        return RedirectToAction("Index", "Home");
+        var config = await _bookingService.GetBookingProductConfigByIdAsync(entry.BookingProductConfigId);
+        var product = config != null ? await _productService.GetProductByIdAsync(config.ProductId) : null;
+        if (product == null)
+            return RedirectToAction("Index", "Home");
+
+        var seName = await _urlRecordService.GetSeNameAsync(product);
+        var date = entry.RequestedStartDateTimeUtc.ToString("yyyy-MM-dd");
+        var start = entry.RequestedStartDateTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss");
+        return LocalRedirect($"/{seName}?date={date}&start={Uri.EscapeDataString(start)}&claimed=1");
     }
 
     [HttpGet]
@@ -395,6 +476,10 @@ public class BookingPublicController : BasePluginController
                 var canReschedule = _settings.EnableCustomerSelfReschedule
                     && details.BookingStatus is BookingStatus.Pending or BookingStatus.Confirmed
                     && details.StartDateTimeUtc > DateTime.UtcNow.AddHours(_settings.RescheduleCutoffHours);
+                var canCancel = details.BookingStatus is BookingStatus.Pending or BookingStatus.Confirmed
+                    && details.StartDateTimeUtc > DateTime.UtcNow.AddHours(Math.Max(1, _settings.RescheduleCutoffHours));
+                var timed = config?.SlotLengthMinutes > 0;
+                var seName = product != null ? await _urlRecordService.GetSeNameAsync(product) : string.Empty;
 
                 model.Bookings.Add(new CustomerBookingItemModel
                 {
@@ -402,16 +487,57 @@ public class BookingPublicController : BasePluginController
                     OrderId = order.Id,
                     OrderItemId = item.Id,
                     ProductName = product?.Name ?? "Booking",
+                    ProductUrl = string.IsNullOrEmpty(seName) ? "#" : "/" + seName,
+                    OrderUrl = $"/orderdetails/{order.Id}",
                     StartDateTimeUtc = details.StartDateTimeUtc,
                     EndDateTimeUtc = details.EndDateTimeUtc,
+                    SlotSummary = FormatBookingWindow(details.StartDateTimeUtc, details.EndDateTimeUtc, timed),
                     BookingStatus = details.BookingStatus.ToString(),
+                    StatusCss = details.BookingStatus switch
+                    {
+                        BookingStatus.Confirmed => "is-ok",
+                        BookingStatus.Pending => "is-hold",
+                        BookingStatus.Cancelled => "is-off",
+                        BookingStatus.PickedUp => "is-ok",
+                        _ => "is-muted"
+                    },
                     BookingTypeName = config?.BookingType.ToString() ?? "",
                     PassGuid = pass?.PassGuid,
                     CanReschedule = canReschedule,
+                    CanCancel = canCancel,
+                    UsesTimeSlots = timed,
                     GuestCount = guestCount,
                     Quantity = qty
                 });
             }
+        }
+
+        model.Bookings = model.Bookings
+            .OrderBy(b => b.BookingStatus == "Cancelled" ? 1 : 0)
+            .ThenBy(b => b.StartDateTimeUtc)
+            .ToList();
+
+        var waitlist = await _waitlistService.GetWaitlistEntriesByCustomerIdAsync(customer.Id);
+        foreach (var entry in waitlist.Where(w => w.Status is WaitlistEntryStatus.Waiting or WaitlistEntryStatus.Notified or WaitlistEntryStatus.Claimed))
+        {
+            var config = await _bookingService.GetBookingProductConfigByIdAsync(entry.BookingProductConfigId);
+            var product = config != null ? await _productService.GetProductByIdAsync(config.ProductId) : null;
+            var seName = product != null ? await _urlRecordService.GetSeNameAsync(product) : string.Empty;
+            var timed = config?.SlotLengthMinutes > 0;
+            var end = entry.RequestedEndDateTimeUtc > entry.RequestedStartDateTimeUtc
+                ? entry.RequestedEndDateTimeUtc
+                : entry.RequestedStartDateTimeUtc.AddHours(1);
+            model.Waitlist.Add(new CustomerWaitlistItemModel
+            {
+                ProductName = product?.Name ?? "Waitlisted session",
+                ProductUrl = string.IsNullOrEmpty(seName) ? "#" : "/" + seName,
+                SlotSummary = FormatBookingWindow(entry.RequestedStartDateTimeUtc, end, timed),
+                Status = entry.Status.ToString(),
+                StatusCss = entry.Status == WaitlistEntryStatus.Notified ? "is-hold" : "is-muted",
+                ClaimUrl = entry.Status == WaitlistEntryStatus.Notified
+                    ? $"/booking/claim-slot?token={entry.UniqueReservationToken}"
+                    : null
+            });
         }
 
         return View("~/Plugins/NopStation.Plugin.Misc.BookingSystem/Views/BookingPublic/MyBookings.cshtml", model);
@@ -442,10 +568,13 @@ public class BookingPublicController : BasePluginController
         if (order == null || order.CustomerId != customer.Id)
             return Json(new { success = false, message = "Booking not found." });
 
+        if (details.BookingStatus is BookingStatus.Cancelled or BookingStatus.Returned)
+            return Json(new { success = false, message = "This booking is already closed." });
+
         if (details.StartDateTimeUtc <= DateTime.UtcNow.AddHours(_settings.RescheduleCutoffHours))
             return Json(new { success = false, message = "This booking can no longer be rescheduled." });
 
-        if (!await _bookingService.IsSlotAvailableAsync(orderItem.ProductId, startUtc, endUtc, Math.Max(1, orderItem.Quantity)))
+        if (!await _bookingService.IsSlotAvailableAsync(orderItem.ProductId, startUtc, endUtc, Math.Max(1, orderItem.Quantity), customer.Id, details.Id))
             return Json(new { success = false, message = "The new slot is not available." });
 
         details.StartDateTimeUtc = startUtc;
@@ -459,6 +588,39 @@ public class BookingPublicController : BasePluginController
         return Json(new { success = true, message = "Booking rescheduled." });
     }
 
+    [HttpPost]
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> CancelBooking([FromBody] BookingAddToCartRequestModel request)
+    {
+        var customer = await _workContext.GetCurrentCustomerAsync();
+        if (customer == null || !await _customerService.IsRegisteredAsync(customer))
+            return Json(new { success = false, message = "Please log in to cancel." });
+
+        if (request == null || request.BookingId <= 0)
+            return Json(new { success = false, message = "Booking not found." });
+
+        var details = await _bookingService.GetBookingOrderItemDetailsByIdAsync(request.BookingId);
+        if (details == null)
+            return Json(new { success = false, message = "Booking not found." });
+
+        var orderItem = await _orderService.GetOrderItemByIdAsync(details.OrderItemId);
+        var order = orderItem != null ? await _orderService.GetOrderByIdAsync(orderItem.OrderId) : null;
+        if (order == null || order.CustomerId != customer.Id)
+            return Json(new { success = false, message = "Booking not found." });
+
+        if (details.BookingStatus is BookingStatus.Cancelled or BookingStatus.Returned)
+            return Json(new { success = false, message = "This booking is already closed." });
+
+        if (details.StartDateTimeUtc <= DateTime.UtcNow.AddHours(Math.Max(1, _settings.RescheduleCutoffHours)))
+            return Json(new { success = false, message = "This booking can no longer be cancelled online." });
+
+        details.BookingStatus = BookingStatus.Cancelled;
+        await _bookingService.UpdateBookingOrderItemDetailsAsync(details);
+        await _waitlistService.ProcessAutoPromotionOnCancellationAsync(details.BookingProductConfigId, details.StartDateTimeUtc);
+
+        return Json(new { success = true, message = "Booking cancelled. The slot is now available for someone else." });
+    }
+
     [HttpGet]
     public async Task<IActionResult> DigitalPass(string guid)
     {
@@ -466,15 +628,52 @@ public class BookingPublicController : BasePluginController
         if (pass == null)
             return NotFound();
 
+        var details = await _bookingService.GetBookingOrderItemDetailsByIdAsync(pass.BookingOrderItemDetailsId);
+        var orderItem = details != null ? await _orderService.GetOrderItemByIdAsync(details.OrderItemId) : null;
+        var order = orderItem != null ? await _orderService.GetOrderByIdAsync(orderItem.OrderId) : null;
+        var product = orderItem != null ? await _productService.GetProductByIdAsync(orderItem.ProductId) : null;
+        var config = details != null ? await _bookingService.GetBookingProductConfigByIdAsync(details.BookingProductConfigId) : null;
+        var customer = order != null ? await _customerService.GetCustomerByIdAsync(order.CustomerId) : null;
+
+        var current = await _workContext.GetCurrentCustomerAsync();
+        if (order != null && current != null && order.CustomerId != current.Id && !await _customerService.IsAdminAsync(current))
+            return Challenge();
+
+        var timed = config?.SlotLengthMinutes > 0;
+        var startDisplay = details?.StartDateTimeUtc ?? default;
+        var endDisplay = details?.EndDateTimeUtc ?? default;
+
         var model = new DigitalPassModel
         {
             PassGuid = pass.PassGuid,
             PassStatus = pass.PassStatus.ToString(),
             EncryptedSignature = pass.EncryptedSignature,
-            QrCodeDataUrl = $"https://api.qrserver.com/v1/create-qr-code/?size=250x250&data={pass.PassGuid}:{pass.EncryptedSignature}"
+            QrCodeDataUrl = $"https://api.qrserver.com/v1/create-qr-code/?size=250x250&data={Uri.EscapeDataString(pass.PassGuid + ":" + pass.EncryptedSignature)}",
+            OrderId = order?.CustomOrderNumber ?? order?.Id.ToString(),
+            ProductName = product?.Name,
+            CustomerName = customer != null ? await _customerService.GetCustomerFullNameAsync(customer) : null,
+            StartDateTimeUtc = details?.StartDateTimeUtc ?? default,
+            EndDateTimeUtc = details?.EndDateTimeUtc ?? default,
+            SlotSummary = details != null ? FormatBookingWindow(startDisplay, endDisplay, timed) : null,
+            BookingTypeName = config?.BookingType.ToString()
         };
 
         return View("~/Plugins/NopStation.Plugin.Misc.BookingSystem/Views/BookingPublic/PassDetails.cshtml", model);
+    }
+
+    private static string FormatBookingWindow(DateTime start, DateTime end, bool timed)
+    {
+        if (!timed)
+        {
+            var lastNight = end.TimeOfDay == TimeSpan.Zero ? end.AddDays(-1) : end;
+            return start.Date == lastNight.Date
+                ? start.ToString("ddd, MMM d, yyyy")
+                : $"{start:MMM d} – {lastNight:MMM d, yyyy}";
+        }
+
+        return start.Date == end.Date
+            ? $"{start:ddd, MMM d} · {start:h:mm tt} – {end:h:mm tt}"
+            : $"{start:MMM d, h:mm tt} – {end:MMM d, h:mm tt}";
     }
 
     #endregion

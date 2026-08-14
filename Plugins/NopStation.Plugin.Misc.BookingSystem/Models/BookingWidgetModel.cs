@@ -28,6 +28,9 @@ public record BookingWidgetModel : BaseNopModel
     /// <summary>Minutes the slot stays reserved after add-to-cart until order is placed and paid</summary>
     public int CartHoldMinutes { get; set; } = 15;
 
+    /// <summary>When false, the product page and cart skip the hold countdown</summary>
+    public bool ShowHoldTimer { get; set; } = true;
+
     /// <summary>none, active, or expired</summary>
     public string HoldStatus { get; set; } = "none";
 

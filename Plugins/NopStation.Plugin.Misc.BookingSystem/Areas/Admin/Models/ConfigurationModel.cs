@@ -17,6 +17,9 @@ public record ConfigurationModel : BaseNopModel
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.CartHoldMinutes")]
     public int CartHoldMinutes { get; set; }
 
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCartHoldTimer")]
+    public bool EnableCartHoldTimer { get; set; }
+
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.ShowBookedTimeSlots")]
     public bool ShowBookedTimeSlots { get; set; }
 

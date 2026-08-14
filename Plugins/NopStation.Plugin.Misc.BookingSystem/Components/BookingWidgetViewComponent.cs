@@ -84,7 +84,10 @@ public class BookingWidgetViewComponent : NopViewComponent
             ? Math.Max(config.SlotLengthMinutes, config.MinDuration > 0 ? config.MinDuration * 60 : config.SlotLengthMinutes)
             : 1440;
 
-        var (holdStatus, remainingSeconds, holdTitle, holdMessage) = await ResolveHoldCopyAsync(productId, holdMinutes);
+        var showHoldTimer = _settings.EnableCartHoldTimer && config.EnableCartHoldTimer;
+        var (holdStatus, remainingSeconds, holdTitle, holdMessage) = showHoldTimer
+            ? await ResolveHoldCopyAsync(productId, holdMinutes)
+            : ("none", 0, string.Empty, string.Empty);
 
         var model = new BookingWidgetModel
         {
@@ -102,6 +105,7 @@ public class BookingWidgetViewComponent : NopViewComponent
             UsesTimeSlots = usesTimeSlots,
             DefaultDurationMinutes = defaultDurationMinutes,
             CartHoldMinutes = holdMinutes,
+            ShowHoldTimer = showHoldTimer,
             HoldStatus = holdStatus,
             HoldRemainingSeconds = remainingSeconds,
             HoldTitle = holdTitle,

@@ -62,6 +62,11 @@ public class RouteProvider : IRouteProvider
             name: "NopStation.Plugin.BookingSystem.Reschedule",
             pattern: "booking/Reschedule",
             defaults: new { controller = "BookingPublic", action = "Reschedule" });
+
+        endpointRouteBuilder.MapControllerRoute(
+            name: "NopStation.Plugin.BookingSystem.Cancel",
+            pattern: "booking/Cancel",
+            defaults: new { controller = "BookingPublic", action = "CancelBooking" });
     }
 
     public int Priority => 10;

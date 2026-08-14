@@ -22,17 +22,20 @@ public class BookingCartValidationConsumer :
     private readonly ILocalizationService _localizationService;
     private readonly IWorkContext _workContext;
     private readonly IStoreContext _storeContext;
+    private readonly BookingSystemSettings _settings;
 
     public BookingCartValidationConsumer(
         IBookingService bookingService,
         ILocalizationService localizationService,
         IWorkContext workContext,
-        IStoreContext storeContext)
+        IStoreContext storeContext,
+        BookingSystemSettings settings)
     {
         _bookingService = bookingService;
         _localizationService = localizationService;
         _workContext = workContext;
         _storeContext = storeContext;
+        _settings = settings;
     }
 
     public async Task HandleEventAsync(GetShoppingCartItemWarningsEvent eventMessage)
@@ -49,6 +52,9 @@ public class BookingCartValidationConsumer :
 
         var config = await _bookingService.GetBookingProductConfigByProductIdAsync(eventMessage.Product.Id);
         if (config is not { Enabled: true })
+            return;
+
+        if (!_settings.EnableCartHoldTimer || !config.EnableCartHoldTimer)
             return;
 
         var hold = await _bookingService.GetActiveCartHoldAsync(
@@ -80,6 +86,9 @@ public class BookingCartValidationConsumer :
         {
             var config = await _bookingService.GetBookingProductConfigByProductIdAsync(item.ProductId);
             if (config is not { Enabled: true })
+                continue;
+
+            if (!_settings.EnableCartHoldTimer || !config.EnableCartHoldTimer)
                 continue;
 
             var hold = await _bookingService.GetActiveCartHoldAsync(customer.Id, store.Id, item.ProductId, item.Id);

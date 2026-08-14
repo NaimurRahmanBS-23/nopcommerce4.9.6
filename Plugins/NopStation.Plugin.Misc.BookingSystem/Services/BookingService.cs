@@ -373,7 +373,7 @@ public class BookingService : IBookingService
         return (open, booked);
     }
 
-    public async Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null)
+    public async Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null, int? excludeBookingId = null)
     {
         var config = await GetBookingProductConfigByProductIdAsync(productId);
         if (config == null || !config.Enabled)
@@ -408,7 +408,7 @@ public class BookingService : IBookingService
                 return false;
         }
 
-        var usedCapacity = await GetUsedCapacityAsync(config, startUtc, endUtc, excludeCustomerId);
+        var usedCapacity = await GetUsedCapacityAsync(config, startUtc, endUtc, excludeCustomerId, excludeBookingId);
         var maxCapacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
         if (usedCapacity + quantity > maxCapacity)
             return false;
@@ -447,7 +447,7 @@ public class BookingService : IBookingService
         await _cartHoldRepository.InsertAsync(hold);
 
         var maxCapacity = config.AvailableQuantity > 0 ? config.AvailableQuantity : 1;
-        var buffer = TimeSpan.FromMinutes(config.BufferTimeMinutes);
+        var buffer = CapacityBuffer(config);
         var used = (await _orderItemDetailsRepository.Table
                 .Where(b => b.BookingProductConfigId == config.Id
                          && b.BookingStatusId != (int)BookingStatus.Cancelled
@@ -538,9 +538,21 @@ public class BookingService : IBookingService
         return holds.Sum(h => Math.Max(1, h.Quantity));
     }
 
-    private async Task<int> GetUsedCapacityAsync(BookingProductConfig config, DateTime startUtc, DateTime endUtc, int? excludeCustomerId)
+    /// <summary>
+    /// Ticketed events are independent sessions; a 2:00 class must not consume 3:00 seats.
+    /// Buffer still applies to exclusive resources (appointments, rooms, rentals).
+    /// </summary>
+    private static TimeSpan CapacityBuffer(BookingProductConfig config)
     {
-        var buffer = TimeSpan.FromMinutes(config.BufferTimeMinutes);
+        if (config.BookingType == BookingType.Event)
+            return TimeSpan.Zero;
+
+        return TimeSpan.FromMinutes(Math.Max(0, config.BufferTimeMinutes));
+    }
+
+    private async Task<int> GetUsedCapacityAsync(BookingProductConfig config, DateTime startUtc, DateTime endUtc, int? excludeCustomerId, int? excludeBookingId = null)
+    {
+        var buffer = CapacityBuffer(config);
         var searchStart = startUtc.Subtract(buffer);
         var searchEnd = endUtc.Add(buffer);
 
@@ -550,6 +562,9 @@ public class BookingService : IBookingService
                      && b.StartDateTimeUtc < searchEnd
                      && b.EndDateTimeUtc > searchStart)
             .ToListAsync();
+
+        if (excludeBookingId.HasValue)
+            overlapping = overlapping.Where(b => b.Id != excludeBookingId.Value).ToList();
 
         return overlapping.Sum(ParseBookedQuantity)
                + await GetActiveHoldQuantityAsync(config.Id, searchStart, searchEnd, excludeCustomerId);
@@ -710,11 +725,12 @@ public class BookingService : IBookingService
         double durationDays = Math.Max(1, Math.Ceiling((endUtc - startUtc).TotalDays));
 
         // Scale base price depending on booking type
+        var qty = Math.Max(1, quantity);
         decimal totalBookingPrice = config.BookingType switch
         {
-            BookingType.Rental => basePrice * (decimal)durationDays,
-            BookingType.Accommodation => basePrice * (decimal)durationDays,
-            _ => basePrice
+            BookingType.Rental => basePrice * (decimal)durationDays * qty,
+            BookingType.Accommodation => basePrice * (decimal)durationDays * qty,
+            _ => basePrice * qty
         };
 
         // Apply Dynamic Price Rules (Surge, Flash Discounts, Duration Discounts)
@@ -774,7 +790,8 @@ public class BookingService : IBookingService
             }
         }
 
-        return Math.Round(totalBookingPrice * quantity, 2);
+        // Ticket / qty multiplier applies to the session price, not add-ons already billed per person.
+        return Math.Round(totalBookingPrice, 2);
     }
 
     #endregion

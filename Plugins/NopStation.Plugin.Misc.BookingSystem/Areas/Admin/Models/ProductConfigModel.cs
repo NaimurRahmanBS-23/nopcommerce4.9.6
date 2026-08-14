@@ -57,6 +57,9 @@ public record ProductConfigModel : BaseNopEntityModel
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.QRCodePassEnabled")]
     public bool QRCodePassEnabled { get; set; } = true;
 
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer")]
+    public bool EnableCartHoldTimer { get; set; } = true;
+
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.Enabled")]
     public bool Enabled { get; set; } = true;
 

@@ -4,23 +4,91 @@
     Layout = "_ColumnsOne";
 }
 
-<div class="container my-4 text-center">
-    <div class="card shadow-lg mx-auto" style="max-width: 420px; border-radius: 20px; overflow: hidden;">
-        <div class="card-header bg-primary text-white py-3">
-            <h4 class="m-0"><i class="fas fa-ticket-alt"></i> Mobile Ticket & Access Pass</h4>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,550;6..72,650&family=Outfit:wght@400;500;600;700&display=swap" />
+<style>
+    .bk-pass {
+        font-family: "Outfit", system-ui, sans-serif;
+        max-width: 420px;
+        margin: 1.6rem auto;
+        background: #fffaf3;
+        border: 1px solid #e6ddd0;
+        border-radius: 24px;
+        overflow: hidden;
+        box-shadow: 0 28px 50px rgba(23, 20, 15, .12);
+        position: relative;
+    }
+    .bk-pass::before,
+    .bk-pass::after {
+        content: "";
+        position: absolute;
+        width: 22px;
+        height: 22px;
+        background: #f6f3ee;
+        border-radius: 50%;
+        top: 118px;
+        box-shadow: inset 0 0 0 1px #e6ddd0;
+        z-index: 2;
+    }
+    .bk-pass::before { left: -11px; }
+    .bk-pass::after { right: -11px; }
+    .bk-pass__head {
+        background: #17140f;
+        color: #fff8ee;
+        padding: 1.25rem 1.3rem 1.35rem;
+    }
+    .bk-pass__head h1 {
+        margin: 0;
+        font-family: "Newsreader", Georgia, serif;
+        font-size: 1.35rem;
+        font-weight: 650;
+        letter-spacing: -.02em;
+    }
+    .bk-pass__head p { margin: 0.3rem 0 0; opacity: .72; font-size: 0.82rem; letter-spacing: .04em; text-transform: uppercase; }
+    .bk-pass__body { padding: 1.35rem 1.2rem 1.4rem; text-align: center; }
+    .bk-pass__status {
+        display: inline-block;
+        background: #d4522a;
+        color: #fff;
+        font-weight: 700;
+        font-size: 0.7rem;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        margin-bottom: 0.8rem;
+    }
+    .bk-pass__qr {
+        background: #fff;
+        border: 1px dashed #e6ddd0;
+        border-radius: 18px;
+        padding: 1rem;
+        margin: 0.7rem 0 1rem;
+    }
+    .bk-pass__qr img { max-width: 220px; }
+    .bk-pass__meta { color: #3f3a33; font-size: 0.95rem; line-height: 1.45; margin: 0; }
+    .bk-pass__hint { color: #8a8176; font-size: 0.78rem; margin-top: 0.95rem; }
+</style>
+
+<div class="page">
+    <div class="bk-pass">
+        <div class="bk-pass__head">
+            <h1>@(string.IsNullOrEmpty(Model.ProductName) ? "Digital pass" : Model.ProductName)</h1>
+            <p>@(Model.BookingTypeName) @(string.IsNullOrEmpty(Model.OrderId) ? "" : "· Order #" + Model.OrderId)</p>
         </div>
-        <div class="card-body p-4">
-            <h5 class="text-muted mb-1">Pass Status</h5>
-            <span class="badge bg-success fs-6 mb-3">@Model.PassStatus</span>
-
-            <div class="my-3 p-3 bg-light rounded border">
-                <img src="@Model.QrCodeDataUrl" alt="QR Pass" class="img-fluid" style="max-width:220px;" />
+        <div class="bk-pass__body">
+            <div class="bk-pass__status">@Model.PassStatus</div>
+            @if (!string.IsNullOrEmpty(Model.CustomerName))
+            {
+                <p class="bk-pass__meta"><strong>@Model.CustomerName</strong></p>
+            }
+            @if (!string.IsNullOrEmpty(Model.SlotSummary))
+            {
+                <p class="bk-pass__meta">@Model.SlotSummary</p>
+            }
+            <div class="bk-pass__qr">
+                <img src="@Model.QrCodeDataUrl" alt="QR pass" />
             </div>
-
-            <p class="small text-muted mb-2">Present this encrypted QR pass to depot staff upon arrival.</p>
-            <div class="bg-dark text-white p-2 rounded text-truncate small">
-                <code>@Model.EncryptedSignature</code>
-            </div>
+            <p class="bk-pass__hint">Show this pass at check-in. Staff will scan the QR code.</p>
         </div>
     </div>
 </div>

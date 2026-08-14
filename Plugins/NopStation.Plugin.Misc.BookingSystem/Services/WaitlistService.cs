@@ -1,4 +1,8 @@
+using Nop.Core;
+using Nop.Core.Domain.Messages;
 using Nop.Data;
+using Nop.Services.Customers;
+using Nop.Services.Messages;
 using NopStation.Plugin.Misc.BookingSystem.Domains;
 
 namespace NopStation.Plugin.Misc.BookingSystem.Services;
@@ -14,6 +18,11 @@ public class WaitlistService : IWaitlistService
     private readonly IRepository<BookingProductConfig> _configRepository;
     private readonly BookingSystemSettings _settings;
     private readonly IWhatsAppMessagingService _whatsAppMessagingService;
+    private readonly ICustomerService _customerService;
+    private readonly IQueuedEmailService _queuedEmailService;
+    private readonly IEmailAccountService _emailAccountService;
+    private readonly EmailAccountSettings _emailAccountSettings;
+    private readonly IWebHelper _webHelper;
 
     #endregion
 
@@ -23,12 +32,22 @@ public class WaitlistService : IWaitlistService
         IRepository<BookingWaitlistEntry> waitlistRepository,
         IRepository<BookingProductConfig> configRepository,
         BookingSystemSettings settings,
-        IWhatsAppMessagingService whatsAppMessagingService)
+        IWhatsAppMessagingService whatsAppMessagingService,
+        ICustomerService customerService,
+        IQueuedEmailService queuedEmailService,
+        IEmailAccountService emailAccountService,
+        EmailAccountSettings emailAccountSettings,
+        IWebHelper webHelper)
     {
         _waitlistRepository = waitlistRepository;
         _configRepository = configRepository;
         _settings = settings;
         _whatsAppMessagingService = whatsAppMessagingService;
+        _customerService = customerService;
+        _queuedEmailService = queuedEmailService;
+        _emailAccountService = emailAccountService;
+        _emailAccountSettings = emailAccountSettings;
+        _webHelper = webHelper;
     }
 
     #endregion
@@ -80,11 +99,20 @@ public class WaitlistService : IWaitlistService
             .ToListAsync();
     }
 
-    public async Task<BookingWaitlistEntry> JoinWaitlistAsync(int customerId, int configId, DateTime requestedStartUtc)
+    public async Task<BookingWaitlistEntry> JoinWaitlistAsync(int customerId, int configId, DateTime requestedStartUtc, DateTime? requestedEndUtc = null)
     {
         var config = await _configRepository.GetByIdAsync(configId);
         if (config == null || !config.WaitlistEnabled || !_settings.EnableWaitlist)
             throw new InvalidOperationException("Waitlist is not enabled for this item.");
+
+        var alreadyQueued = await _waitlistRepository.Table
+            .AnyAsync(w => w.CustomerId == customerId
+                        && w.BookingProductConfigId == configId
+                        && w.RequestedStartDateTimeUtc == requestedStartUtc
+                        && (w.StatusId == (int)WaitlistEntryStatus.Waiting
+                            || w.StatusId == (int)WaitlistEntryStatus.Notified));
+        if (alreadyQueued)
+            throw new InvalidOperationException("You are already on the waitlist for this session.");
 
         var currentWaiting = await _waitlistRepository.Table
             .Where(w => w.BookingProductConfigId == configId
@@ -100,6 +128,8 @@ public class WaitlistService : IWaitlistService
             BookingProductConfigId = configId,
             CustomerId = customerId,
             RequestedStartDateTimeUtc = requestedStartUtc,
+            RequestedEndDateTimeUtc = requestedEndUtc ?? requestedStartUtc.AddHours(1),
+            QueuePosition = currentWaiting + 1,
             Status = WaitlistEntryStatus.Waiting,
             UniqueReservationToken = Guid.NewGuid().ToString("N"),
             CreatedOnUtc = DateTime.UtcNow
@@ -114,7 +144,6 @@ public class WaitlistService : IWaitlistService
         if (!_settings.AutoPromoteOnCancellation)
             return;
 
-        // Get the first waiting entry in queue for this slot
         var topWaitingEntry = await _waitlistRepository.Table
             .Where(w => w.BookingProductConfigId == configId
                      && w.RequestedStartDateTimeUtc == startUtc
@@ -125,13 +154,42 @@ public class WaitlistService : IWaitlistService
         if (topWaitingEntry == null)
             return;
 
-        // Promote to Notified status and grant 15-minute exclusive hold window
         topWaitingEntry.Status = WaitlistEntryStatus.Notified;
+        topWaitingEntry.NotifiedAtUtc = DateTime.UtcNow;
         topWaitingEntry.OfferExpiresAtUtc = DateTime.UtcNow.AddMinutes(_settings.WaitlistNotificationTimeoutMinutes);
         await _waitlistRepository.UpdateAsync(topWaitingEntry);
 
-        // Send WhatsApp / SMS invitation alert
         await _whatsAppMessagingService.SendWaitlistInviteAlertAsync(topWaitingEntry);
+        await SendWaitlistInviteEmailAsync(topWaitingEntry);
+    }
+
+    private async Task SendWaitlistInviteEmailAsync(BookingWaitlistEntry entry)
+    {
+        var customer = await _customerService.GetCustomerByIdAsync(entry.CustomerId);
+        if (customer == null || string.IsNullOrWhiteSpace(customer.Email))
+            return;
+
+        var emailAccount = await _emailAccountService.GetEmailAccountByIdAsync(_emailAccountSettings.DefaultEmailAccountId)
+            ?? (await _emailAccountService.GetAllEmailAccountsAsync()).FirstOrDefault();
+        if (emailAccount == null)
+            return;
+
+        var storeUrl = _webHelper.GetStoreLocation();
+        var claimLink = $"{storeUrl}booking/claim-slot?token={entry.UniqueReservationToken}";
+        var minutes = _settings.WaitlistNotificationTimeoutMinutes > 0 ? _settings.WaitlistNotificationTimeoutMinutes : 15;
+
+        await _queuedEmailService.InsertQueuedEmailAsync(new QueuedEmail
+        {
+            Priority = QueuedEmailPriority.High,
+            From = emailAccount.Email,
+            FromName = emailAccount.DisplayName,
+            To = customer.Email,
+            ToName = customer.Email,
+            Subject = "A spot opened for your waitlisted booking",
+            Body = $"A seat opened for the session you waitlisted. You have {minutes} minutes to claim it: <a href=\"{claimLink}\">{claimLink}</a>",
+            CreatedOnUtc = DateTime.UtcNow,
+            EmailAccountId = emailAccount.Id
+        });
     }
 
     public async Task ProcessExpiredWaitlistOffersAsync()

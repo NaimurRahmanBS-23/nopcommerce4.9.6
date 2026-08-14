@@ -21,6 +21,9 @@ public class BookingSystemSettings : ISettings
     /// <summary>Gets or sets how many minutes a cart hold blocks inventory before it is released if checkout is not completed</summary>
     public int CartHoldMinutes { get; set; } = 15;
 
+    /// <summary>When false, no product shows a cart hold timer or reserves inventory until the order is placed</summary>
+    public bool EnableCartHoldTimer { get; set; } = true;
+
     /// <summary>
     /// When true, fully booked times still appear on the picker marked as Booked.
     /// When false, booked times are hidden and only open times are listed.
@@ -28,7 +31,7 @@ public class BookingSystemSettings : ISettings
     public bool ShowBookedTimeSlots { get; set; } = true;
 
     /// <summary>Gets or sets a value indicating whether customers may self-reschedule from their account</summary>
-    public bool EnableCustomerSelfReschedule { get; set; }
+    public bool EnableCustomerSelfReschedule { get; set; } = true;
 
     /// <summary>Gets or sets the number of hours before the booking start when rescheduling is locked</summary>
     public int RescheduleCutoffHours { get; set; } = 24;

@@ -2,45 +2,58 @@
 
 <style>
     .bk-hold-banner {
-        font-family: "DM Sans", system-ui, sans-serif;
-        background: #fff7ed;
-        border: 1px solid #fdba74;
-        border-left: 4px solid #c2410c;
-        border-radius: 12px;
-        padding: 0.85rem 1.05rem;
+        font-family: "Outfit", system-ui, sans-serif;
+        background: #fff4e8;
+        border: 1px solid #f0c49a;
+        border-radius: 16px;
+        padding: 0.9rem 1.1rem;
         margin: 0 0 1.1rem;
-        color: #1c1917;
+        color: #17140f;
     }
     .bk-hold-banner.is-expired {
         background: #fef2f2;
         border-color: #fca5a5;
-        border-left-color: #b91c1c;
     }
     .bk-hold-banner__title {
         font-weight: 700;
         font-size: 0.95rem;
         margin: 0 0 0.2rem;
+        color: #d4522a;
     }
     .bk-hold-banner.is-expired .bk-hold-banner__title { color: #991b1b; }
     .bk-hold-banner__text { margin: 0; font-size: 0.9rem; line-height: 1.45; }
+    .bk-line-details {
+        margin-top: 0.45rem;
+        font-size: 0.82rem;
+        line-height: 1.5;
+        color: #3d3830;
+    }
+    .bk-line-details__slot {
+        font-weight: 700;
+        color: #17140f;
+    }
+    .bk-line-details__qty { color: #3d3830; }
+    .bk-line-details__addons {
+        color: #d4522a;
+        font-weight: 600;
+    }
     .bk-line-hold {
         display: inline-flex;
         align-items: center;
         gap: 0.4rem;
-        margin-top: 0.4rem;
-        padding: 0.28rem 0.55rem;
+        margin-top: 0.45rem;
+        padding: 0.3rem 0.65rem;
         border-radius: 999px;
-        background: #fff7ed;
-        border: 1px solid #fdba74;
-        color: #9a3412;
-        font-size: 0.78rem;
+        background: #17140f;
+        color: #fff8ee;
+        font-size: 0.75rem;
         font-weight: 700;
         line-height: 1.2;
         white-space: nowrap;
     }
     .bk-line-hold.is-expired {
         background: #fef2f2;
-        border-color: #fca5a5;
+        border: 1px solid #fca5a5;
         color: #991b1b;
         white-space: normal;
     }
@@ -63,6 +76,11 @@
     function formatLeft(sec) {
         return Math.floor(sec / 60) + ':' + pad(sec % 60);
     }
+    function escapeHtml(s) {
+        return String(s || '').replace(/[&<>"']/g, function (c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+    }
     function findRow(item) {
         var byQty = document.getElementById('itemquantity' + item.shoppingCartItemId);
         if (byQty) return byQty.closest('tr');
@@ -82,10 +100,34 @@
             btn.style.display = 'none';
         });
     }
+    function renderDetails(cell, item) {
+        var rental = cell.querySelector('.rental-info');
+        if (rental) rental.style.display = 'none';
+        var box = cell.querySelector('.bk-line-details');
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'bk-line-details';
+            cell.appendChild(box);
+        }
+        var html = '';
+        if (item.slotSummary)
+            html += '<div class="bk-line-details__slot">' + escapeHtml(item.slotSummary) + '</div>';
+        if (item.quantitySummary)
+            html += '<div class="bk-line-details__qty">' + escapeHtml(item.quantitySummary) + '</div>';
+        if (item.addonsSummary)
+            html += '<div class="bk-line-details__addons">' + escapeHtml(item.addonsSummary) + '</div>';
+        box.innerHTML = html;
+        box.style.display = html ? '' : 'none';
+    }
     function renderHold(el, item) {
+        if (!item.showTimer) {
+            el.style.display = 'none';
+            return;
+        }
+        el.style.display = '';
         if (item.expired || item.remainingSeconds <= 0) {
             el.classList.add('is-expired');
-            el.innerHTML = 'Hold expired — <a href="' + (item.productUrl || '#') + '">Book again</a>';
+            el.innerHTML = 'Hold expired — <a href="' + escapeHtml(item.productUrl || '#') + '">Book again</a>';
             hideCheckout();
             return;
         }
@@ -98,6 +140,7 @@
             if (!row) return;
             var cell = row.querySelector('td.product') || row.querySelector('.product');
             if (!cell) return;
+            renderDetails(cell, item);
             var el = cell.querySelector('.bk-line-hold');
             if (!el) {
                 el = document.createElement('div');
@@ -110,8 +153,10 @@
     }
     function tick() {
         var justExpired = false;
+        var anyLive = false;
         items.forEach(function (item) {
-            if (item.expired) return;
+            if (!item.showTimer || item.expired) return;
+            anyLive = true;
             item.remainingSeconds -= 1;
             if (item.remainingSeconds <= 0) {
                 item.expired = true;
@@ -124,12 +169,14 @@
             setTimeout(function () { window.location.reload(); }, 800);
             return;
         }
-        setTimeout(tick, 1000);
+        if (anyLive)
+            setTimeout(tick, 1000);
     }
     if (!window.__bkHoldBound) {
         window.__bkHoldBound = true;
         mount();
-        setTimeout(tick, 1000);
+        if (items.some(function (item) { return item.showTimer && !item.expired; }))
+            setTimeout(tick, 1000);
     }
 })();
 </script>

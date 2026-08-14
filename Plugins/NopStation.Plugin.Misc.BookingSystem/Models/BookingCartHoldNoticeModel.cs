@@ -27,7 +27,13 @@ public record BookingCartHoldLineModel : BaseNopModel
 
     public string SlotSummary { get; set; }
 
+    public string QuantitySummary { get; set; }
+
+    public string AddonsSummary { get; set; }
+
     public int RemainingSeconds { get; set; }
+
+    public bool ShowTimer { get; set; }
 
     public bool Expired { get; set; }
 }

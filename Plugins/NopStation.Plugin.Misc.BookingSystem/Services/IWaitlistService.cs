@@ -16,7 +16,7 @@ public interface IWaitlistService
     /// <summary>
     /// Adds a customer to the waitlist queue for a product slot
     /// </summary>
-    Task<BookingWaitlistEntry> JoinWaitlistAsync(int customerId, int configId, DateTime requestedStartUtc);
+    Task<BookingWaitlistEntry> JoinWaitlistAsync(int customerId, int configId, DateTime requestedStartUtc, DateTime? requestedEndUtc = null);
 
     /// <summary>
     /// Processes cancellations and automatically promotes the #1 waitlisted customer, sending them a locked 15-minute reservation link

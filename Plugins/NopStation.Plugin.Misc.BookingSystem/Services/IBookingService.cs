@@ -75,7 +75,7 @@ public interface IBookingService
     /// <summary>
     /// Checks whether a specific start and end time slot is available
     /// </summary>
-    Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null);
+    Task<bool> IsSlotAvailableAsync(int productId, DateTime startUtc, DateTime endUtc, int quantity = 1, int? excludeCustomerId = null, int? excludeBookingId = null);
 
     /// <summary>
     /// Soft-locks the slot in cart so another customer cannot take it until the hold expires.

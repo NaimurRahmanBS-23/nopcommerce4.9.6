@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.Mvc;
 using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Services.Catalog;
-using Nop.Services.Helpers;
+using Nop.Services.Common;
 using Nop.Services.Localization;
 using Nop.Services.Orders;
 using Nop.Services.Seo;
 using Nop.Web.Framework.Components;
 using Nop.Web.Framework.Infrastructure;
+using NopStation.Plugin.Misc.BookingSystem.Domains;
 using NopStation.Plugin.Misc.BookingSystem.Models;
 using NopStation.Plugin.Misc.BookingSystem.Services;
 
@@ -20,10 +21,11 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
     private readonly IShoppingCartService _shoppingCartService;
     private readonly IProductService _productService;
     private readonly IUrlRecordService _urlRecordService;
-    private readonly IDateTimeHelper _dateTimeHelper;
     private readonly IWorkContext _workContext;
     private readonly IStoreContext _storeContext;
     private readonly ILocalizationService _localizationService;
+    private readonly IGenericAttributeService _genericAttributeService;
+    private readonly IPriceFormatter _priceFormatter;
     private readonly BookingSystemSettings _settings;
 
     public BookingCartHoldNoticeViewComponent(
@@ -31,20 +33,22 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
         IShoppingCartService shoppingCartService,
         IProductService productService,
         IUrlRecordService urlRecordService,
-        IDateTimeHelper dateTimeHelper,
         IWorkContext workContext,
         IStoreContext storeContext,
         ILocalizationService localizationService,
+        IGenericAttributeService genericAttributeService,
+        IPriceFormatter priceFormatter,
         BookingSystemSettings settings)
     {
         _bookingService = bookingService;
         _shoppingCartService = shoppingCartService;
         _productService = productService;
         _urlRecordService = urlRecordService;
-        _dateTimeHelper = dateTimeHelper;
         _workContext = workContext;
         _storeContext = storeContext;
         _localizationService = localizationService;
+        _genericAttributeService = genericAttributeService;
+        _priceFormatter = priceFormatter;
         _settings = settings;
     }
 
@@ -59,6 +63,7 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
             return Content(string.Empty);
 
         var cart = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.ShoppingCart, store.Id);
+        var selections = await LoadSelectionsAsync(customer, store.Id);
         var lines = new List<BookingCartHoldLineModel>();
 
         foreach (var sci in cart)
@@ -71,10 +76,16 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
             if (product == null)
                 continue;
 
-            var hold = await _bookingService.GetActiveCartHoldAsync(customer.Id, store.Id, sci.ProductId, sci.Id);
+            var showTimer = _settings.EnableCartHoldTimer && config.EnableCartHoldTimer;
+            var hold = showTimer
+                ? await _bookingService.GetActiveCartHoldAsync(customer.Id, store.Id, sci.ProductId, sci.Id)
+                : null;
+            var selection = selections.FirstOrDefault(s => s.ProductId == sci.ProductId);
             var seName = await _urlRecordService.GetSeNameAsync(product);
-            var start = hold?.StartDateTimeUtc ?? sci.RentalStartDateUtc;
-            var end = hold?.EndDateTimeUtc ?? sci.RentalEndDateUtc;
+            var start = hold?.StartDateTimeUtc ?? selection?.StartDateUtc ?? sci.RentalStartDateUtc;
+            var end = hold?.EndDateTimeUtc ?? selection?.EndDateUtc ?? sci.RentalEndDateUtc;
+            var quantity = selection?.Quantity > 0 ? selection.Quantity : sci.Quantity;
+            var guestCount = selection?.GuestCount ?? 0;
 
             lines.Add(new BookingCartHoldLineModel
             {
@@ -82,18 +93,22 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
                 ProductId = product.Id,
                 ProductName = product.Name,
                 ProductUrl = "/" + (seName ?? string.Empty).Trim('/'),
-                SlotSummary = await FormatSlotAsync(start, end, config.SlotLengthMinutes > 0),
+                SlotSummary = FormatSlot(start, end, config.SlotLengthMinutes > 0),
+                QuantitySummary = FormatQuantity(config.BookingType, quantity, guestCount),
+                AddonsSummary = await FormatAddonsAsync(config.Id, selection?.SelectedAddonIds, quantity, start, end),
                 RemainingSeconds = hold == null
                     ? 0
                     : (int)Math.Max(0, (hold.ExpiresAtUtc - DateTime.UtcNow).TotalSeconds),
-                Expired = hold == null
+                ShowTimer = showTimer,
+                Expired = showTimer && hold == null
             });
         }
 
         if (lines.Count == 0)
             return Content(string.Empty);
 
-        var hasExpired = lines.Any(l => l.Expired);
+        var timed = lines.Where(l => l.ShowTimer).ToList();
+        var hasExpired = timed.Any(l => l.Expired);
         var warning = hasExpired
             ? await LocalizedAsync("NopStation.Plugins.BookingSystem.Cart.HoldExpiredBanner",
                 "A booking in your cart has expired and that slot was released. Book again from the product page.")
@@ -117,22 +132,80 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
             });
     }
 
-    private async Task<string> FormatSlotAsync(DateTime? startUtc, DateTime? endUtc, bool timed)
+    private async Task<List<BookingCartSelection>> LoadSelectionsAsync(Nop.Core.Domain.Customers.Customer customer, int storeId)
+    {
+        var json = await _genericAttributeService.GetAttributeAsync<string>(
+            customer, BookingSystemDefaults.BookingCartSelectionsAttribute, storeId) ?? "[]";
+        try
+        {
+            return JsonSerializer.Deserialize<List<BookingCartSelection>>(json) ?? new List<BookingCartSelection>();
+        }
+        catch (JsonException)
+        {
+            return new List<BookingCartSelection>();
+        }
+    }
+
+    private static string FormatSlot(DateTime? startUtc, DateTime? endUtc, bool timed)
     {
         if (!startUtc.HasValue)
             return string.Empty;
 
-        var start = await _dateTimeHelper.ConvertToUserTimeAsync(startUtc.Value, DateTimeKind.Utc);
+        var start = DateTime.SpecifyKind(startUtc.Value, DateTimeKind.Unspecified);
         if (!endUtc.HasValue)
             return timed ? start.ToString("MMM d, h:mm tt") : start.ToString("MMM d, yyyy");
 
-        var end = await _dateTimeHelper.ConvertToUserTimeAsync(endUtc.Value, DateTimeKind.Utc);
+        var end = DateTime.SpecifyKind(endUtc.Value, DateTimeKind.Unspecified);
         if (timed)
-            return $"{start:MMM d, h:mm tt} – {end:h:mm tt}";
+            return start.Date == end.Date
+                ? $"{start:MMM d, h:mm tt} – {end:h:mm tt}"
+                : $"{start:MMM d, h:mm tt} – {end:MMM d, h:mm tt}";
 
         return start.Date == end.Date
             ? start.ToString("MMM d, yyyy")
             : $"{start:MMM d} – {end:MMM d, yyyy}";
+    }
+
+    private static string FormatQuantity(BookingType type, int quantity, int guestCount)
+    {
+        return type switch
+        {
+            BookingType.Event => quantity == 1 ? "1 ticket" : $"{quantity} tickets",
+            BookingType.Accommodation => guestCount > 0
+                ? (guestCount == 1 ? "1 guest" : $"{guestCount} guests")
+                : (quantity == 1 ? "1 guest" : $"{quantity} guests"),
+            BookingType.Rental => quantity == 1 ? "1 unit" : $"{quantity} units",
+            _ => quantity > 1 ? $"Qty {quantity}" : string.Empty
+        };
+    }
+
+    private async Task<string> FormatAddonsAsync(int configId, IList<int> selectedAddonIds, int quantity, DateTime? startUtc, DateTime? endUtc)
+    {
+        if (selectedAddonIds == null || selectedAddonIds.Count == 0)
+            return string.Empty;
+
+        var addons = await _bookingService.GetAddonExtrasByConfigIdAsync(configId);
+        if (addons == null || addons.Count == 0)
+            return string.Empty;
+
+        var durationDays = 1d;
+        if (startUtc.HasValue && endUtc.HasValue)
+            durationDays = Math.Max(1, Math.Ceiling((endUtc.Value - startUtc.Value).TotalDays));
+
+        var parts = new List<string>();
+        foreach (var addon in addons.Where(a => selectedAddonIds.Contains(a.Id)))
+        {
+            var cost = addon.BillingType switch
+            {
+                AddonBillingType.PerPerson => addon.Price * Math.Max(1, quantity),
+                AddonBillingType.PerDay => addon.Price * (decimal)durationDays,
+                _ => addon.Price
+            };
+            var formatted = await _priceFormatter.FormatPriceAsync(cost);
+            parts.Add($"{addon.Name} (+{formatted})");
+        }
+
+        return string.Join(" · ", parts);
     }
 
     private async Task<string> LocalizedAsync(string key, string fallback)

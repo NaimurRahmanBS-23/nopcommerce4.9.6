@@ -48,13 +48,24 @@
                             </div>
                             <div class="form-group row">
                                 <div class="col-md-3">
-                                    <nop-label asp-for="CartHoldMinutes" />
+                                    <nop-label asp-for="EnableCartHoldTimer" />
                                 </div>
                                 <div class="col-md-9">
-                                    <nop-editor asp-for="CartHoldMinutes" />
-                                    <span asp-validation-for="CartHoldMinutes"></span>
+                                    <nop-editor asp-for="EnableCartHoldTimer" />
+                                    <span asp-validation-for="EnableCartHoldTimer"></span>
                                 </div>
                             </div>
+                            <nop-nested-setting asp-for="EnableCartHoldTimer">
+                                <div class="form-group row">
+                                    <div class="col-md-3">
+                                        <nop-label asp-for="CartHoldMinutes" />
+                                    </div>
+                                    <div class="col-md-9">
+                                        <nop-editor asp-for="CartHoldMinutes" />
+                                        <span asp-validation-for="CartHoldMinutes"></span>
+                                    </div>
+                                </div>
+                            </nop-nested-setting>
                             <div class="form-group row">
                                 <div class="col-md-3">
                                     <nop-label asp-for="ShowBookedTimeSlots" />

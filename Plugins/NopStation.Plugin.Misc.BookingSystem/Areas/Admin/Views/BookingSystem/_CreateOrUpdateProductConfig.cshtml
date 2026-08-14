@@ -74,6 +74,7 @@
     <div class="col-md-9">
         <nop-editor asp-for="AvailableQuantity" />
         <span asp-validation-for="AvailableQuantity"></span>
+        <em class="form-text text-muted">For events this is tickets per session. For rentals it is how many units can be booked at once.</em>
     </div>
 </div>
 <div class="form-group row">
@@ -88,6 +89,14 @@
     <div class="col-md-9">
         <nop-editor asp-for="QRCodePassEnabled" />
         <span asp-validation-for="QRCodePassEnabled"></span>
+    </div>
+</div>
+<div class="form-group row">
+    <div class="col-md-3"><nop-label asp-for="EnableCartHoldTimer" /></div>
+    <div class="col-md-9">
+        <nop-editor asp-for="EnableCartHoldTimer" />
+        <span asp-validation-for="EnableCartHoldTimer"></span>
+        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer.Hint")</em>
     </div>
 </div>
 <div class="form-group row">

@@ -136,11 +136,30 @@ public class BookingSystemAdminController : BasePluginController
             }).ToList();
     }
 
+    private static bool _cartHoldTimerLocalesEnsured;
+
     private async Task PrepareProductConfigModelAsync(ProductConfigModel model)
     {
+        await EnsureCartHoldTimerLocaleResourcesAsync();
         model.AvailableProducts = await PrepareProductOptionsAsync(model.ProductId);
         model.AvailableBookingTypes = EnumOptions<BookingType>(model.BookingTypeId);
         model.AvailableResources = await PrepareResourceOptionsAsync(model.SelectedResourceIds);
+    }
+
+    private async Task EnsureCartHoldTimerLocaleResourcesAsync()
+    {
+        if (_cartHoldTimerLocalesEnsured)
+            return;
+
+        await _localizationService.AddOrUpdateLocaleResourceAsync(new Dictionary<string, string>
+        {
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer"] = "Show cart hold timer",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer.Hint"] = "When enabled, adding this item to the cart starts a countdown and holds the slot. Turn off if this product should not reserve inventory or expire in the cart.",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCartHoldTimer"] = "Enable cart hold timers",
+            ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCartHoldTimer.Hint"] = "Store-wide switch. When off, no booking shows a countdown or holds inventory until the order is placed. Individual products can also turn the timer off.",
+            ["NopStation.Plugins.BookingSystem.Cart.Added"] = "Added to your cart."
+        });
+        _cartHoldTimerLocalesEnsured = true;
     }
 
     private async Task SyncResourceMappingsAsync(int configId, IList<int> selectedResourceIds)
@@ -223,6 +242,25 @@ public class BookingSystemAdminController : BasePluginController
         if (product.OrderMaximumQuantity != maxQty)
         {
             product.OrderMaximumQuantity = maxQty;
+            changed = true;
+        }
+
+        // Customer-entered unit price carries add-on extras into the cart line total
+        if (!product.CustomerEntersPrice)
+        {
+            product.CustomerEntersPrice = true;
+            changed = true;
+        }
+
+        if (product.MinimumCustomerEnteredPrice != decimal.Zero)
+        {
+            product.MinimumCustomerEnteredPrice = decimal.Zero;
+            changed = true;
+        }
+
+        if (product.MaximumCustomerEnteredPrice < 1_000_000m)
+        {
+            product.MaximumCustomerEnteredPrice = 1_000_000m;
             changed = true;
         }
 
@@ -393,6 +431,7 @@ public class BookingSystemAdminController : BasePluginController
                 AvailableQuantity = c.AvailableQuantity,
                 WaitlistEnabled = c.WaitlistEnabled,
                 QRCodePassEnabled = c.QRCodePassEnabled,
+                EnableCartHoldTimer = c.EnableCartHoldTimer,
                 Enabled = c.Enabled,
                 MappedResourceNames = string.Join(", ", resourceNames)
             });
@@ -412,6 +451,7 @@ public class BookingSystemAdminController : BasePluginController
         {
             Enabled = true,
             QRCodePassEnabled = true,
+            EnableCartHoldTimer = true,
             AvailableQuantity = 1,
             MinDuration = 1,
             PrepareProductForCheckout = true,
@@ -449,6 +489,7 @@ public class BookingSystemAdminController : BasePluginController
                 AvailableQuantity = model.AvailableQuantity,
                 WaitlistEnabled = model.WaitlistEnabled,
                 QRCodePassEnabled = model.QRCodePassEnabled,
+                EnableCartHoldTimer = model.EnableCartHoldTimer,
                 Enabled = model.Enabled
             };
             await _bookingService.InsertBookingProductConfigAsync(config);
@@ -490,6 +531,7 @@ public class BookingSystemAdminController : BasePluginController
             AvailableQuantity = config.AvailableQuantity,
             WaitlistEnabled = config.WaitlistEnabled,
             QRCodePassEnabled = config.QRCodePassEnabled,
+            EnableCartHoldTimer = config.EnableCartHoldTimer,
             Enabled = config.Enabled,
             PrepareProductForCheckout = true,
             SelectedResourceIds = mappings.Select(m => m.ResourceId).ToList()
@@ -528,6 +570,7 @@ public class BookingSystemAdminController : BasePluginController
             config.AvailableQuantity = model.AvailableQuantity;
             config.WaitlistEnabled = model.WaitlistEnabled;
             config.QRCodePassEnabled = model.QRCodePassEnabled;
+            config.EnableCartHoldTimer = model.EnableCartHoldTimer;
             config.Enabled = model.Enabled;
             await _bookingService.UpdateBookingProductConfigAsync(config);
             await SyncResourceMappingsAsync(config.Id, model.SelectedResourceIds);
@@ -576,6 +619,7 @@ public class BookingSystemAdminController : BasePluginController
             EnablePlugin = _settings.EnablePlugin,
             UnpaidOrderHoldMinutes = _settings.UnpaidOrderHoldMinutes,
             CartHoldMinutes = _settings.CartHoldMinutes,
+            EnableCartHoldTimer = _settings.EnableCartHoldTimer,
             ShowBookedTimeSlots = _settings.ShowBookedTimeSlots,
             EnableCustomerSelfReschedule = _settings.EnableCustomerSelfReschedule,
             RescheduleCutoffHours = _settings.RescheduleCutoffHours,
@@ -586,6 +630,8 @@ public class BookingSystemAdminController : BasePluginController
             QRCodeSecretKey = _settings.QRCodeSecretKey,
             AllowedScannerRoles = _settings.AllowedScannerRoles
         };
+
+        await EnsureCartHoldTimerLocaleResourcesAsync();
 
         return View(ViewRoot + "Configure.cshtml", model);
     }
@@ -602,6 +648,7 @@ public class BookingSystemAdminController : BasePluginController
         _settings.EnablePlugin = model.EnablePlugin;
         _settings.UnpaidOrderHoldMinutes = model.UnpaidOrderHoldMinutes;
         _settings.CartHoldMinutes = model.CartHoldMinutes;
+        _settings.EnableCartHoldTimer = model.EnableCartHoldTimer;
         _settings.ShowBookedTimeSlots = model.ShowBookedTimeSlots;
         _settings.EnableCustomerSelfReschedule = model.EnableCustomerSelfReschedule;
         _settings.RescheduleCutoffHours = model.RescheduleCutoffHours;
@@ -1280,6 +1327,7 @@ public class BookingSystemAdminController : BasePluginController
 
         booking.BookingStatus = BookingStatus.Cancelled;
         await _bookingService.UpdateBookingOrderItemDetailsAsync(booking);
+        await _waitlistService.ProcessAutoPromotionOnCancellationAsync(booking.BookingProductConfigId, booking.StartDateTimeUtc);
         return new NullJsonResult();
     }
 

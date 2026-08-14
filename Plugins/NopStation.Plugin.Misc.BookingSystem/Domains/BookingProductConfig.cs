@@ -45,6 +45,9 @@ public class BookingProductConfig : BaseEntity
     /// <summary>Gets or sets a value indicating whether a digital QR pass is issued for orders of this product</summary>
     public bool QRCodePassEnabled { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the cart hold timer is shown and enforced for this product</summary>
+    public bool EnableCartHoldTimer { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether the product is enabled for booking</summary>
     public bool Enabled { get; set; }
 }
