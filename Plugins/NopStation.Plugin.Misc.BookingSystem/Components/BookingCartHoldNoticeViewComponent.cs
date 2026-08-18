@@ -4,6 +4,7 @@ using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
+using Nop.Services.Helpers;
 using Nop.Services.Localization;
 using Nop.Services.Orders;
 using Nop.Services.Seo;
@@ -26,6 +27,7 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
     private readonly ILocalizationService _localizationService;
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IPriceFormatter _priceFormatter;
+    private readonly IDateTimeHelper _dateTimeHelper;
     private readonly BookingSystemSettings _settings;
 
     public BookingCartHoldNoticeViewComponent(
@@ -38,6 +40,7 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
         ILocalizationService localizationService,
         IGenericAttributeService genericAttributeService,
         IPriceFormatter priceFormatter,
+        IDateTimeHelper dateTimeHelper,
         BookingSystemSettings settings)
     {
         _bookingService = bookingService;
@@ -49,6 +52,7 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
         _localizationService = localizationService;
         _genericAttributeService = genericAttributeService;
         _priceFormatter = priceFormatter;
+        _dateTimeHelper = dateTimeHelper;
         _settings = settings;
     }
 
@@ -93,7 +97,7 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
                 ProductId = product.Id,
                 ProductName = product.Name,
                 ProductUrl = "/" + (seName ?? string.Empty).Trim('/'),
-                SlotSummary = FormatSlot(start, end, config.SlotLengthMinutes > 0),
+                SlotSummary = await FormatSlotAsync(start, end, config.SlotLengthMinutes > 0),
                 QuantitySummary = FormatQuantity(config.BookingType, quantity, guestCount),
                 AddonsSummary = await FormatAddonsAsync(config.Id, selection?.SelectedAddonIds, quantity, start, end),
                 RemainingSeconds = hold == null
@@ -146,16 +150,16 @@ public class BookingCartHoldNoticeViewComponent : NopViewComponent
         }
     }
 
-    private static string FormatSlot(DateTime? startUtc, DateTime? endUtc, bool timed)
+    private async Task<string> FormatSlotAsync(DateTime? startUtc, DateTime? endUtc, bool timed)
     {
         if (!startUtc.HasValue)
             return string.Empty;
 
-        var start = DateTime.SpecifyKind(startUtc.Value, DateTimeKind.Unspecified);
+        var start = await _dateTimeHelper.ConvertToUserTimeAsync(startUtc.Value, DateTimeKind.Utc);
         if (!endUtc.HasValue)
             return timed ? start.ToString("MMM d, h:mm tt") : start.ToString("MMM d, yyyy");
 
-        var end = DateTime.SpecifyKind(endUtc.Value, DateTimeKind.Unspecified);
+        var end = await _dateTimeHelper.ConvertToUserTimeAsync(endUtc.Value, DateTimeKind.Utc);
         if (timed)
             return start.Date == end.Date
                 ? $"{start:MMM d, h:mm tt} – {end:h:mm tt}"

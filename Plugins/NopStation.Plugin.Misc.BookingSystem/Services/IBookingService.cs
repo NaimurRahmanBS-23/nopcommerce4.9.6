@@ -38,6 +38,19 @@ public interface IBookingService
 
     #endregion
 
+    #region Schedule presets & product hours
+
+    Task<IList<BookingSchedulePreset>> GetAllSchedulePresetsAsync();
+    Task<BookingSchedulePreset> GetSchedulePresetByIdAsync(int id);
+    Task InsertSchedulePresetAsync(BookingSchedulePreset preset);
+    Task UpdateSchedulePresetAsync(BookingSchedulePreset preset);
+    Task DeleteSchedulePresetAsync(BookingSchedulePreset preset);
+
+    Task<IList<BookingScheduleHour>> GetScheduleHoursAsync(ScheduleHourOwnerType ownerType, int ownerId);
+    Task ReplaceScheduleHoursAsync(ScheduleHourOwnerType ownerType, int ownerId, IList<BookingScheduleHour> hours);
+
+    #endregion
+
     #region Price Rules & Add-on Extras
 
     Task<IList<BookingPriceRule>> GetPriceRulesByConfigIdAsync(int configId);

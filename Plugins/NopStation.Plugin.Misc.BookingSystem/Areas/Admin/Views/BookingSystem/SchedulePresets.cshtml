@@ -1,0 +1,65 @@
+@model SchedulePresetSearchModel
+@{
+    Layout = "_AdminLayout";
+    NopHtml.SetActiveMenuItemSystemName("BookingSystem.SchedulePresets");
+    ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Title").Text;
+}
+
+<div class="content-header clearfix">
+    <h1 class="float-left">@T("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Title")</h1>
+    <div class="float-right">
+        <a asp-action="SchedulePresetCreate" class="btn btn-primary">
+            <i class="fas fa-square-plus"></i>
+            @T("Admin.Common.AddNew")
+        </a>
+    </div>
+</div>
+
+<section class="content">
+    <div class="container-fluid">
+        <div class="form-horizontal">
+            <div class="cards-group">
+                <div class="card card-default">
+                    <div class="card-body">
+                        <p>@T("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Hint")</p>
+                        @await Html.PartialAsync("Table", new DataTablesModel
+                        {
+                            Name = "booking-schedule-presets-grid",
+                            UrlRead = new DataUrl("SchedulePresetList", "BookingSystemAdmin", null),
+                            UrlDelete = new DataUrl("SchedulePresetDelete", "BookingSystemAdmin", null),
+                            Length = Model.PageSize,
+                            LengthMenu = Model.AvailablePageSizes,
+                            ColumnCollection = new List<ColumnProperty>
+                            {
+                                new ColumnProperty(nameof(SchedulePresetModel.Name))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.Name").Text
+                                },
+                                new ColumnProperty(nameof(SchedulePresetModel.DisplayOrder))
+                                {
+                                    Title = T("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.DisplayOrder").Text,
+                                    Width = "120",
+                                    ClassName = NopColumnClassDefaults.CenterAll
+                                },
+                                new ColumnProperty(nameof(SchedulePresetModel.Id))
+                                {
+                                    Title = T("Admin.Common.Edit").Text,
+                                    Width = "80",
+                                    ClassName = NopColumnClassDefaults.Button,
+                                    Render = new RenderButtonEdit(new DataUrl("~/Admin/BookingSystem/SchedulePresetEdit"))
+                                },
+                                new ColumnProperty(nameof(SchedulePresetModel.Id))
+                                {
+                                    Title = T("Admin.Common.Delete").Text,
+                                    Width = "80",
+                                    ClassName = NopColumnClassDefaults.Button,
+                                    Render = new RenderButtonRemove(T("Admin.Common.Delete").Text)
+                                }
+                            }
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

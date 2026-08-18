@@ -1,6 +1,7 @@
 using Nop.Core.Domain.Catalog;
 using Nop.Data;
 using Nop.Services.Catalog;
+using Nop.Services.Helpers;
 using NopStation.Plugin.Misc.BookingSystem.Domains;
 using NopStation.Plugin.Misc.BookingSystem.Models;
 
@@ -22,7 +23,10 @@ public class BookingService : IBookingService
     private readonly IRepository<BookingOrderItemDetails> _orderItemDetailsRepository;
     private readonly IRepository<BookingWaitlistEntry> _waitlistRepository;
     private readonly IRepository<BookingCartHold> _cartHoldRepository;
+    private readonly IRepository<BookingSchedulePreset> _schedulePresetRepository;
+    private readonly IRepository<BookingScheduleHour> _scheduleHourRepository;
     private readonly IRepository<Product> _productRepository;
+    private readonly IDateTimeHelper _dateTimeHelper;
     private readonly BookingSystemSettings _settings;
 
     #endregion
@@ -39,7 +43,10 @@ public class BookingService : IBookingService
         IRepository<BookingOrderItemDetails> orderItemDetailsRepository,
         IRepository<BookingWaitlistEntry> waitlistRepository,
         IRepository<BookingCartHold> cartHoldRepository,
+        IRepository<BookingSchedulePreset> schedulePresetRepository,
+        IRepository<BookingScheduleHour> scheduleHourRepository,
         IRepository<Product> productRepository,
+        IDateTimeHelper dateTimeHelper,
         BookingSystemSettings settings)
     {
         _configRepository = configRepository;
@@ -51,7 +58,10 @@ public class BookingService : IBookingService
         _orderItemDetailsRepository = orderItemDetailsRepository;
         _waitlistRepository = waitlistRepository;
         _cartHoldRepository = cartHoldRepository;
+        _schedulePresetRepository = schedulePresetRepository;
+        _scheduleHourRepository = scheduleHourRepository;
         _productRepository = productRepository;
+        _dateTimeHelper = dateTimeHelper;
         _settings = settings;
     }
 
@@ -89,6 +99,7 @@ public class BookingService : IBookingService
     public async Task DeleteBookingProductConfigAsync(BookingProductConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        await ReplaceScheduleHoursAsync(ScheduleHourOwnerType.ProductConfig, config.Id, new List<BookingScheduleHour>());
         await _configRepository.DeleteAsync(config);
     }
 
@@ -172,6 +183,68 @@ public class BookingService : IBookingService
     {
         ArgumentNullException.ThrowIfNull(schedule);
         await _resourceScheduleRepository.DeleteAsync(schedule);
+    }
+
+    #endregion
+
+    #region Schedule presets & product hours
+
+    public async Task<IList<BookingSchedulePreset>> GetAllSchedulePresetsAsync()
+    {
+        return await _schedulePresetRepository.GetAllAsync(query => query.OrderBy(p => p.DisplayOrder).ThenBy(p => p.Name));
+    }
+
+    public async Task<BookingSchedulePreset> GetSchedulePresetByIdAsync(int id)
+    {
+        return await _schedulePresetRepository.GetByIdAsync(id);
+    }
+
+    public async Task InsertSchedulePresetAsync(BookingSchedulePreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        await _schedulePresetRepository.InsertAsync(preset);
+    }
+
+    public async Task UpdateSchedulePresetAsync(BookingSchedulePreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        await _schedulePresetRepository.UpdateAsync(preset);
+    }
+
+    public async Task DeleteSchedulePresetAsync(BookingSchedulePreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        var hours = await GetScheduleHoursAsync(ScheduleHourOwnerType.Preset, preset.Id);
+        foreach (var hour in hours)
+            await _scheduleHourRepository.DeleteAsync(hour);
+        await _schedulePresetRepository.DeleteAsync(preset);
+    }
+
+    public async Task<IList<BookingScheduleHour>> GetScheduleHoursAsync(ScheduleHourOwnerType ownerType, int ownerId)
+    {
+        var ownerTypeId = (int)ownerType;
+        var list = await _scheduleHourRepository.Table
+            .Where(h => h.OwnerTypeId == ownerTypeId && h.OwnerId == ownerId)
+            .ToListAsync();
+
+        return list.OrderBy(h => h.DayOfWeek).ThenBy(h => h.StartMinutes).ToList();
+    }
+
+    public async Task ReplaceScheduleHoursAsync(ScheduleHourOwnerType ownerType, int ownerId, IList<BookingScheduleHour> hours)
+    {
+        var existing = await GetScheduleHoursAsync(ownerType, ownerId);
+        foreach (var hour in existing)
+            await _scheduleHourRepository.DeleteAsync(hour);
+
+        if (hours == null)
+            return;
+
+        foreach (var hour in hours)
+        {
+            hour.OwnerType = ownerType;
+            hour.OwnerId = ownerId;
+            await _scheduleHourRepository.InsertAsync(hour);
+        }
     }
 
     #endregion
@@ -275,16 +348,18 @@ public class BookingService : IBookingService
         var slotMinutes = config.SlotLengthMinutes > 0 ? config.SlotLengthMinutes : 1440;
         var leadTimeThreshold = DateTime.UtcNow.AddHours(config.LeadTimeHours);
 
-        // Day-based products (rental / accommodation): one start-date candidate per operating day
+        // Day-based products (rental / accommodation): one start-date candidate per store-local operating day
         if (config.SlotLengthMinutes <= 0)
         {
-            var day = DateTime.SpecifyKind(startDateUtc.Date, DateTimeKind.Utc);
-            var lastDay = DateTime.SpecifyKind(endDateUtc.Date, DateTimeKind.Utc);
+            var day = ToStoreLocal(startDateUtc).Date;
+            var lastLocal = ToStoreLocal(endDateUtc);
+            var lastDay = lastLocal.TimeOfDay == TimeSpan.Zero ? lastLocal.Date : lastLocal.Date.AddDays(1);
             while (day < lastDay)
             {
-                var dayEnd = day.AddDays(1);
-                if (day >= leadTimeThreshold.Date && await IsSlotAvailableAsync(productId, day, dayEnd, excludeCustomerId: excludeCustomerId))
-                    slots.Add(day);
+                var dayStartUtc = ToUtcFromStoreLocal(day);
+                var dayEndUtc = ToUtcFromStoreLocal(day.AddDays(1));
+                if (dayStartUtc >= leadTimeThreshold && await IsSlotAvailableAsync(productId, dayStartUtc, dayEndUtc, excludeCustomerId: excludeCustomerId))
+                    slots.Add(dayStartUtc);
                 day = day.AddDays(1);
             }
 
@@ -341,12 +416,12 @@ public class BookingService : IBookingService
         if (year < 2000 || month is < 1 or > 12)
             return new Dictionary<string, int>();
 
-        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = start.AddMonths(1);
+        var start = ToUtcFromStoreLocal(new DateTime(year, month, 1));
+        var end = ToUtcFromStoreLocal(new DateTime(year, month, 1).AddMonths(1));
         var slots = await GetAvailableSlotsAsync(productId, start, end, excludeCustomerId, requestedDurationMinutes);
 
         return slots
-            .GroupBy(s => s.ToString("yyyy-MM-dd"))
+            .GroupBy(ToStoreLocalDateKey)
             .ToDictionary(g => g.Key, g => g.Count());
     }
 
@@ -355,8 +430,8 @@ public class BookingService : IBookingService
         if (year < 2000 || month is < 1 or > 12)
             return (new Dictionary<string, int>(), new Dictionary<string, int>());
 
-        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = start.AddMonths(1);
+        var start = ToUtcFromStoreLocal(new DateTime(year, month, 1));
+        var end = ToUtcFromStoreLocal(new DateTime(year, month, 1).AddMonths(1));
         var timed = await GetTimedSlotsAsync(productId, start, end, excludeCustomerId, requestedDurationMinutes);
         if (timed.Count == 0)
         {
@@ -365,10 +440,10 @@ public class BookingService : IBookingService
         }
 
         var open = timed.Where(s => s.IsAvailable)
-            .GroupBy(s => s.StartUtc.ToString("yyyy-MM-dd"))
+            .GroupBy(s => ToStoreLocalDateKey(s.StartUtc))
             .ToDictionary(g => g.Key, g => g.Count());
         var booked = timed.Where(s => !s.IsAvailable)
-            .GroupBy(s => s.StartUtc.ToString("yyyy-MM-dd"))
+            .GroupBy(s => ToStoreLocalDateKey(s.StartUtc))
             .ToDictionary(g => g.Key, g => g.Count());
         return (open, booked);
     }
@@ -600,11 +675,11 @@ public class BookingService : IBookingService
         // Day-based bookings only need an operating day on the start date
         if (config.SlotLengthMinutes <= 0)
         {
-            var dayWindows = await GetWorkingWindowsAsync(config, startUtc.Date, startUtc.Date.AddDays(1));
+            var dayWindows = await GetWorkingWindowsAsync(config, startUtc, startUtc.AddSeconds(1));
             return dayWindows.Any();
         }
 
-        var windows = await GetWorkingWindowsAsync(config, startUtc.Date, endUtc.Date.AddDays(1));
+        var windows = await GetWorkingWindowsAsync(config, startUtc, endUtc);
         return windows.Any(w => startUtc >= w.StartUtc && endUtc <= w.EndUtc);
     }
 
@@ -612,53 +687,73 @@ public class BookingService : IBookingService
         BookingProductConfig config, DateTime rangeStartUtc, DateTime rangeEndUtc)
     {
         var windows = new List<(DateTime StartUtc, DateTime EndUtc)>();
-        var mappings = await GetResourceMappingsByConfigIdAsync(config.Id);
-        var resourceIds = mappings.Select(m => m.ResourceId).Distinct().ToList();
+        IList<ResourceSchedule> schedules;
 
-        IList<ResourceSchedule> schedules = new List<ResourceSchedule>();
-        if (resourceIds.Any())
+        var productHours = await GetScheduleHoursAsync(ScheduleHourOwnerType.ProductConfig, config.Id);
+        if (productHours.Count > 0)
         {
-            foreach (var resourceId in resourceIds)
+            schedules = productHours.Select(h => new ResourceSchedule
+            {
+                IsAvailable = h.IsAvailable,
+                DayOfWeek = h.DayOfWeek,
+                StartMinutes = h.StartMinutes,
+                EndMinutes = h.EndMinutes
+            }).ToList();
+        }
+        else
+        {
+            schedules = new List<ResourceSchedule>();
+            var mappings = await GetResourceMappingsByConfigIdAsync(config.Id);
+            foreach (var resourceId in mappings.Select(m => m.ResourceId).Distinct())
             {
                 foreach (var schedule in await GetResourceSchedulesByResourceIdAsync(resourceId))
                     schedules.Add(schedule);
             }
         }
 
-        var day = DateTime.SpecifyKind(rangeStartUtc.Date, DateTimeKind.Utc);
-        var endDay = DateTime.SpecifyKind(rangeEndUtc.Date, DateTimeKind.Utc);
-        if (endDay <= day)
-            endDay = day.AddDays(1);
+        var startLocal = ToStoreLocal(rangeStartUtc).Date;
+        var endInstantLocal = ToStoreLocal(rangeEndUtc);
+        var endLocal = endInstantLocal.TimeOfDay == TimeSpan.Zero
+            ? endInstantLocal.Date
+            : endInstantLocal.Date.AddDays(1);
+        if (endLocal <= startLocal)
+            endLocal = startLocal.AddDays(1);
 
-        while (day < endDay)
+        var day = startLocal;
+        while (day < endLocal)
         {
-            var dayWindows = GetWindowsForDay(day, schedules);
-            windows.AddRange(dayWindows);
+            windows.AddRange(GetWindowsForDay(day, schedules));
             day = day.AddDays(1);
         }
 
         return windows;
     }
 
-    private static IList<(DateTime StartUtc, DateTime EndUtc)> GetWindowsForDay(
-        DateTime dayUtc, IList<ResourceSchedule> schedules)
+    private IList<(DateTime StartUtc, DateTime EndUtc)> GetWindowsForDay(
+        DateTime storeLocalDate, IList<ResourceSchedule> schedules)
     {
         var windows = new List<(DateTime StartUtc, DateTime EndUtc)>();
-        var dayOfWeek = (int)dayUtc.DayOfWeek;
+        var localDay = DateTime.SpecifyKind(storeLocalDate.Date, DateTimeKind.Unspecified);
+        var dayOfWeek = (int)localDay.DayOfWeek;
 
         var blocked = schedules
-            .Where(s => !s.IsAvailable && MatchesDay(s, dayUtc, dayOfWeek))
+            .Where(s => !s.IsAvailable && MatchesDay(s, localDay, dayOfWeek))
             .ToList();
 
         var available = schedules
-            .Where(s => s.IsAvailable && MatchesDay(s, dayUtc, dayOfWeek))
+            .Where(s => s.IsAvailable && MatchesDay(s, localDay, dayOfWeek))
             .OrderBy(s => s.StartTime)
             .ToList();
 
         if (!available.Any())
         {
-            // Default business hours when no schedule is configured: Mon–Sat 09:00–18:00 UTC
-            if (dayUtc.DayOfWeek != DayOfWeek.Sunday)
+            // If this resource has weekly hours (including closed days) or a block, do not invent default hours.
+            var hasConfiguredHours = schedules.Any(s => s.DayOfWeek.HasValue && !s.SpecificDateUtc.HasValue);
+            if (hasConfiguredHours || blocked.Any())
+                return windows;
+
+            // Default business hours only when no schedule is configured: Mon–Sat 09:00–18:00 store local
+            if (localDay.DayOfWeek != DayOfWeek.Sunday)
                 available.Add(new ResourceSchedule
                 {
                     IsAvailable = true,
@@ -670,19 +765,41 @@ public class BookingService : IBookingService
 
         foreach (var schedule in available)
         {
-            var start = dayUtc.Add(schedule.StartTime);
-            var end = dayUtc.Add(schedule.EndTime);
-            if (end <= start)
+            var startLocal = localDay.Add(schedule.StartTime);
+            var endLocal = localDay.Add(schedule.EndTime);
+            if (endLocal <= startLocal)
                 continue;
 
             // Skip fully blocked windows
-            if (blocked.Any(b => dayUtc.Add(b.StartTime) <= start && dayUtc.Add(b.EndTime) >= end))
+            if (blocked.Any(b => localDay.Add(b.StartTime) <= startLocal && localDay.Add(b.EndTime) >= endLocal))
                 continue;
 
-            windows.Add((start, end));
+            windows.Add((ToUtcFromStoreLocal(startLocal), ToUtcFromStoreLocal(endLocal)));
         }
 
         return windows;
+    }
+
+    private DateTime ToStoreLocal(DateTime utc)
+    {
+        var utcTime = utc.Kind switch
+        {
+            DateTimeKind.Utc => utc,
+            DateTimeKind.Local => utc.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(utc, DateTimeKind.Utc)
+        };
+        return TimeZoneInfo.ConvertTimeFromUtc(utcTime, _dateTimeHelper.DefaultStoreTimeZone);
+    }
+
+    private DateTime ToUtcFromStoreLocal(DateTime storeLocal)
+    {
+        var unspecified = DateTime.SpecifyKind(storeLocal, DateTimeKind.Unspecified);
+        return _dateTimeHelper.ConvertToUtcTime(unspecified, _dateTimeHelper.DefaultStoreTimeZone);
+    }
+
+    private string ToStoreLocalDateKey(DateTime utc)
+    {
+        return ToStoreLocal(utc).ToString("yyyy-MM-dd");
     }
 
     private static int ParseBookedQuantity(BookingOrderItemDetails booking)
@@ -702,10 +819,10 @@ public class BookingService : IBookingService
         return 1;
     }
 
-    private static bool MatchesDay(ResourceSchedule schedule, DateTime dayUtc, int dayOfWeek)
+    private bool MatchesDay(ResourceSchedule schedule, DateTime storeLocalDate, int dayOfWeek)
     {
         if (schedule.SpecificDateUtc.HasValue)
-            return schedule.SpecificDateUtc.Value.Date == dayUtc.Date;
+            return ToStoreLocal(schedule.SpecificDateUtc.Value).Date == storeLocalDate.Date;
 
         return schedule.DayOfWeek.HasValue && schedule.DayOfWeek.Value == dayOfWeek;
     }
@@ -741,8 +858,8 @@ public class BookingService : IBookingService
             if (rule.MinDuration > 0 && durationDays < rule.MinDuration)
                 continue;
 
-            // Day of week filter
-            if (rule.DayOfWeek.HasValue && (int)startUtc.DayOfWeek != rule.DayOfWeek.Value)
+            // Day of week filter (store-local calendar)
+            if (rule.DayOfWeek.HasValue && (int)ToStoreLocal(startUtc).DayOfWeek != rule.DayOfWeek.Value)
                 continue;
 
             // Seasonal filter

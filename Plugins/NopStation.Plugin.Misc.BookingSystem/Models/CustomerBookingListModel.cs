@@ -26,6 +26,8 @@ public record CustomerBookingItemModel
     public string ProductName { get; set; }
     public DateTime StartDateTimeUtc { get; set; }
     public DateTime EndDateTimeUtc { get; set; }
+    public string RescheduleStartLocal { get; set; }
+    public string RescheduleEndLocal { get; set; }
     public string BookingStatus { get; set; }
     public string PassGuid { get; set; }
     public bool CanReschedule { get; set; }

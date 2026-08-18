@@ -1,117 +1,270 @@
 @model ProductConfigModel
 
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="ProductId" /></div>
-    <div class="col-md-9">
-        <nop-select asp-for="ProductId" asp-items="Model.AvailableProducts" />
-        <span asp-validation-for="ProductId"></span>
+@{
+    var customer = await workContext.GetCurrentCustomerAsync();
+
+    const string hideProductBlockAttributeName = "BookingProductConfigPage.HideProductBlock";
+    var hideProductBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideProductBlockAttributeName);
+
+    const string hideResourceBlockAttributeName = "BookingProductConfigPage.HideResourceBlock";
+    var hideResourceBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideResourceBlockAttributeName);
+
+    const string hideScheduleBlockAttributeName = "BookingProductConfigPage.HideScheduleBlock";
+    var hideScheduleBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideScheduleBlockAttributeName);
+
+    const string hideAvailabilityBlockAttributeName = "BookingProductConfigPage.HideAvailabilityBlock";
+    var hideAvailabilityBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideAvailabilityBlockAttributeName, defaultValue: true);
+
+    const string hideCheckoutBlockAttributeName = "BookingProductConfigPage.HideCheckoutBlock";
+    var hideCheckoutBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideCheckoutBlockAttributeName, defaultValue: true);
+
+    var selectedProductName = string.IsNullOrWhiteSpace(Model.ProductName)
+        ? T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.None").Text
+        : Model.ProductName;
+}
+
+<div asp-validation-summary="All"></div>
+<input asp-for="Id" type="hidden" />
+
+<section class="content">
+    <div class="container-fluid">
+        <div class="form-horizontal">
+            <nop-cards id="booking-product-config-cards">
+                <nop-card asp-name="booking-product-config-product" asp-icon="fas fa-cube" asp-title="@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Product")" asp-hide-block-attribute-name="@hideProductBlockAttributeName" asp-hide="@hideProductBlock">
+                    <div class="card-body">
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="ProductId" />
+                            </div>
+                            <div class="col-md-9">
+                                <input asp-for="ProductId" type="hidden" />
+                                <span id="selected-product-name">@selectedProductName</span>
+                                <button type="submit"
+                                        class="btn btn-primary"
+                                        onclick="javascript:OpenWindow('@(Url.Action("ProductAddPopup", "BookingSystemAdmin", new { productIdInput = Html.IdFor(model => model.ProductId), productNameInput = "selected-product-name" }))', 800, 850, true); return false;">
+                                    @T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.Choose")
+                                </button>
+                                <span asp-validation-for="ProductId"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="BookingTypeId" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-select asp-for="BookingTypeId" asp-items="Model.AvailableBookingTypes" />
+                                <span asp-validation-for="BookingTypeId"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="Enabled" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="Enabled" />
+                                <span asp-validation-for="Enabled"></span>
+                            </div>
+                        </div>
+                    </div>
+                </nop-card>
+
+                <nop-card asp-name="booking-product-config-resource" asp-icon="fas fa-user-clock" asp-title="@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Resource")" asp-hide-block-attribute-name="@hideResourceBlockAttributeName" asp-hide="@hideResourceBlock">
+                    <div class="card-body">
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="SelectedResourceId" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-select asp-for="SelectedResourceId" asp-items="Model.AvailableResources" />
+                                <span asp-validation-for="SelectedResourceId"></span>
+                            </div>
+                        </div>
+                    </div>
+                </nop-card>
+
+                <nop-card asp-name="booking-product-config-schedule" asp-icon="fas fa-calendar-days" asp-title="@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Schedule")" asp-hide-block-attribute-name="@hideScheduleBlockAttributeName" asp-hide="@hideScheduleBlock">
+                    <div class="card-body">
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="WeeklyHours" />
+                            </div>
+                            <div class="col-md-9">
+                                <div class="form-group row">
+                                    <div class="col-md-5">
+                                        <nop-select asp-for="CopySchedulePresetId" asp-items="Model.AvailableSchedulePresets" />
+                                    </div>
+                                    <div class="col-md-5">
+                                        <nop-select asp-for="CopyScheduleResourceId" asp-items="Model.AvailableResources" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button type="button" class="btn btn-outline-secondary" id="apply-schedule-shortcut">
+                                            @T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ApplyScheduleShortcut")
+                                        </button>
+                                    </div>
+                                </div>
+                                <table class="table table-bordered table-sm" id="booking-weekly-hours">
+                                    <thead>
+                                        <tr>
+                                            <th>Day</th>
+                                            <th>Open</th>
+                                            <th>Start</th>
+                                            <th>End</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                    @for (var i = 0; i < (Model.WeeklyHours?.Count ?? 0); i++)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <input type="hidden" asp-for="WeeklyHours[i].DayOfWeek" />
+                                                <input type="hidden" asp-for="WeeklyHours[i].DayName" />
+                                                @Model.WeeklyHours[i].DayName
+                                            </td>
+                                            <td><nop-editor asp-for="WeeklyHours[i].IsOpen" /></td>
+                                            <td><input asp-for="WeeklyHours[i].StartTime" type="time" class="form-control booking-hour-start" /></td>
+                                            <td><input asp-for="WeeklyHours[i].EndTime" type="time" class="form-control booking-hour-end" /></td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="MinDuration" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="MinDuration" />
+                                <span asp-validation-for="MinDuration"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="MaxDuration" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="MaxDuration" />
+                                <span asp-validation-for="MaxDuration"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="LeadTimeHours" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="LeadTimeHours" />
+                                <span asp-validation-for="LeadTimeHours"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="BufferTimeMinutes" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="BufferTimeMinutes" />
+                                <span asp-validation-for="BufferTimeMinutes"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="SlotLengthMinutes" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="SlotLengthMinutes" />
+                                <span asp-validation-for="SlotLengthMinutes"></span>
+                            </div>
+                        </div>
+                    </div>
+                </nop-card>
+
+                <nop-card asp-name="booking-product-config-availability" asp-icon="fas fa-layer-group" asp-title="@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Availability")" asp-hide-block-attribute-name="@hideAvailabilityBlockAttributeName" asp-hide="@hideAvailabilityBlock">
+                    <div class="card-body">
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="AvailableQuantity" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="AvailableQuantity" />
+                                <span asp-validation-for="AvailableQuantity"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="WaitlistEnabled" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="WaitlistEnabled" />
+                                <span asp-validation-for="WaitlistEnabled"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="QRCodePassEnabled" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="QRCodePassEnabled" />
+                                <span asp-validation-for="QRCodePassEnabled"></span>
+                            </div>
+                        </div>
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="EnableCartHoldTimer" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="EnableCartHoldTimer" />
+                                <span asp-validation-for="EnableCartHoldTimer"></span>
+                            </div>
+                        </div>
+                    </div>
+                </nop-card>
+
+                <nop-card asp-name="booking-product-config-checkout" asp-icon="fas fa-credit-card" asp-title="@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Checkout")" asp-hide-block-attribute-name="@hideCheckoutBlockAttributeName" asp-hide="@hideCheckoutBlock">
+                    <div class="card-body">
+                        <div class="form-group row">
+                            <div class="col-md-3">
+                                <nop-label asp-for="PrepareProductForCheckout" />
+                            </div>
+                            <div class="col-md-9">
+                                <nop-editor asp-for="PrepareProductForCheckout" />
+                                <span asp-validation-for="PrepareProductForCheckout"></span>
+                            </div>
+                        </div>
+                    </div>
+                </nop-card>
+            </nop-cards>
+        </div>
     </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="BookingTypeId" /></div>
-    <div class="col-md-9">
-        <nop-select asp-for="BookingTypeId" asp-items="Model.AvailableBookingTypes" />
-        <span asp-validation-for="BookingTypeId"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.BookingTypeId.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="SelectedResourceIds" /></div>
-    <div class="col-md-9">
-        <nop-select asp-for="SelectedResourceIds" asp-items="Model.AvailableResources" asp-multiple="true" />
-        <script>
-            $(function () {
-                $('#@Html.IdFor(model => model.SelectedResourceIds)').select2({
-                    closeOnSelect: false,
-                    width: '100%'
+</section>
+
+<script>
+    $(function () {
+        $('#apply-schedule-shortcut').on('click', function () {
+            var presetId = Number($('#CopySchedulePresetId').val() || 0);
+            var resourceId = Number($('#CopyScheduleResourceId').val() || 0);
+            if (!presetId && !resourceId) {
+                alert('@Html.Raw(T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ApplyScheduleShortcut.Required").Text.Replace("'", "\\'"))');
+                return;
+            }
+            var url = '@Url.Action("ScheduleHoursJson", "BookingSystemAdmin")'
+                + '?presetId=' + encodeURIComponent(presetId)
+                + '&resourceId=' + encodeURIComponent(resourceId);
+            fetch(url, { credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    var hours = data.hours || data.Hours || [];
+                    hours.forEach(function (h) {
+                        var day = h.dayOfWeek != null ? h.dayOfWeek : h.DayOfWeek;
+                        var isOpen = h.isOpen != null ? h.isOpen : h.IsOpen;
+                        var start = h.startTime || h.StartTime || '09:00';
+                        var end = h.endTime || h.EndTime || '18:00';
+                        var openBox = document.getElementById('WeeklyHours_' + day + '__IsOpen');
+                        if (openBox) openBox.checked = !!isOpen;
+                        var startBox = document.getElementById('WeeklyHours_' + day + '__StartTime');
+                        if (startBox) startBox.value = start;
+                        var endBox = document.getElementById('WeeklyHours_' + day + '__EndTime');
+                        if (endBox) endBox.value = end;
+                    });
                 });
-            });
-        </script>
-        <span asp-validation-for="SelectedResourceIds"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceIds.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="MinDuration" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="MinDuration" />
-        <span asp-validation-for="MinDuration"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.MinDuration.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="MaxDuration" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="MaxDuration" />
-        <span asp-validation-for="MaxDuration"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.MaxDuration.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="LeadTimeHours" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="LeadTimeHours" />
-        <span asp-validation-for="LeadTimeHours"></span>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="BufferTimeMinutes" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="BufferTimeMinutes" />
-        <span asp-validation-for="BufferTimeMinutes"></span>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="SlotLengthMinutes" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="SlotLengthMinutes" />
-        <span asp-validation-for="SlotLengthMinutes"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SlotLengthMinutes.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="AvailableQuantity" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="AvailableQuantity" />
-        <span asp-validation-for="AvailableQuantity"></span>
-        <em class="form-text text-muted">For events this is tickets per session. For rentals it is how many units can be booked at once.</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="WaitlistEnabled" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="WaitlistEnabled" />
-        <span asp-validation-for="WaitlistEnabled"></span>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="QRCodePassEnabled" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="QRCodePassEnabled" />
-        <span asp-validation-for="QRCodePassEnabled"></span>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="EnableCartHoldTimer" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="EnableCartHoldTimer" />
-        <span asp-validation-for="EnableCartHoldTimer"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="Enabled" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="Enabled" />
-        <span asp-validation-for="Enabled"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.Enabled.Hint")</em>
-    </div>
-</div>
-<div class="form-group row">
-    <div class="col-md-3"><nop-label asp-for="PrepareProductForCheckout" /></div>
-    <div class="col-md-9">
-        <nop-editor asp-for="PrepareProductForCheckout" />
-        <span asp-validation-for="PrepareProductForCheckout"></span>
-        <em class="form-text text-muted">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.PrepareProductForCheckout.Hint")</em>
-    </div>
-</div>
+        });
+    });
+</script>

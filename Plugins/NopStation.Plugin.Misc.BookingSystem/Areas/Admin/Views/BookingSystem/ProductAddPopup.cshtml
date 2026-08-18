@@ -1,0 +1,113 @@
+@model BookingProductSelectSearchModel
+@using System.Text.Encodings.Web
+@{
+    Layout = "_AdminPopupLayout";
+    ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.Choose").Text;
+}
+
+@if (ViewBag.RefreshPage == true)
+{
+    <script>
+        try {
+            window.opener.$('#@(Context.Request.Query["productIdInput"])').val('@ViewBag.productId').trigger('change');
+            window.opener.document.getElementById('@(Context.Request.Query["productNameInput"])').innerHTML = '@Html.Raw(JavaScriptEncoder.Default.Encode(ViewBag.productName as string ?? string.Empty))';
+        }
+        catch (e) {}
+        window.close();
+    </script>
+}
+
+<form asp-controller="BookingSystemAdmin" asp-action="ProductAddPopup"
+      asp-route-productIdInput="@Context.Request.Query["productIdInput"]"
+      asp-route-productNameInput="@Context.Request.Query["productNameInput"]">
+    <div class="content-header clearfix">
+        <h1 class="float-left">
+            @T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.Choose")
+        </h1>
+    </div>
+
+    <section class="content">
+        <div class="container-fluid">
+            <div class="form-horizontal">
+                <input asp-for="SelectedProductId" type="hidden" />
+                <div class="cards-group">
+                    <div class="card card-default card-search card-popup">
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-sm-6">
+                                    <div class="form-group row">
+                                        <div class="col-sm-5">
+                                            <nop-label asp-for="SearchProductName" />
+                                        </div>
+                                        <div class="col-sm-7">
+                                            <nop-editor asp-for="SearchProductName" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-sm-12">
+                                    <button type="button" id="search-products" class="btn btn-primary btn-search">
+                                        <i class="fas fa-magnifying-glass"></i>
+                                        @T("Admin.Common.Search")
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card card-default">
+                        <div class="card-body">
+                            @await Html.PartialAsync("Table", new DataTablesModel
+                            {
+                                Name = "products-grid",
+                                UrlRead = new DataUrl("ProductAddPopupList", "BookingSystemAdmin", null),
+                                SearchButtonId = "search-products",
+                                Length = Model.PageSize,
+                                LengthMenu = Model.AvailablePageSizes,
+                                Filters = new List<FilterParameter>
+                                {
+                                    new FilterParameter(nameof(Model.SearchProductName))
+                                },
+                                ColumnCollection = new List<ColumnProperty>
+                                {
+                                    new ColumnProperty(nameof(BookingProductSelectModel.Id))
+                                    {
+                                        Title = T("Admin.Common.Select").Text,
+                                        Width = "50",
+                                        Render = new RenderButtonCustom(NopButtonClassDefaults.Default, T("Admin.Common.Select").Text)
+                                        {
+                                            OnClickFunctionName = "selectBookingProduct"
+                                        }
+                                    },
+                                    new ColumnProperty(nameof(BookingProductSelectModel.Name))
+                                    {
+                                        Title = T("Admin.Catalog.Products.Fields.Name").Text
+                                    },
+                                    new ColumnProperty(nameof(BookingProductSelectModel.Published))
+                                    {
+                                        Title = T("Admin.Catalog.Products.Fields.Published").Text,
+                                        Width = "100",
+                                        ClassName = NopColumnClassDefaults.CenterAll,
+                                        Render = new RenderBoolean()
+                                    }
+                                }
+                            })
+                        </div>
+                        <div class="card-footer" style="display: none">
+                            <button type="submit" id="save" name="save" class="btn btn-primary">
+                                @T("Admin.Common.Save")
+                            </button>
+                        </div>
+                        <script>
+                            function selectBookingProduct(productid) {
+                                $("#@Html.IdFor(model => model.SelectedProductId)").val(productid);
+                                $('#save').trigger('click');
+                            }
+                        </script>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</form>

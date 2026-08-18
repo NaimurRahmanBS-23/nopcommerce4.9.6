@@ -66,16 +66,44 @@ public record ProductConfigModel : BaseNopEntityModel
     [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.PrepareProductForCheckout")]
     public bool PrepareProductForCheckout { get; set; } = true;
 
-    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceIds")]
-    public IList<int> SelectedResourceIds { get; set; } = new List<int>();
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId")]
+    public int SelectedResourceId { get; set; }
+
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopySchedulePresetId")]
+    public int CopySchedulePresetId { get; set; }
+
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopyScheduleResourceId")]
+    public int CopyScheduleResourceId { get; set; }
+
+    [NopResourceDisplayName("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.WeeklyHours")]
+    public IList<WeeklyScheduleRowModel> WeeklyHours { get; set; } = new List<WeeklyScheduleRowModel>();
 
     public string MappedResourceNames { get; set; }
 
-    public IList<SelectListItem> AvailableProducts { get; set; } = new List<SelectListItem>();
     public IList<SelectListItem> AvailableBookingTypes { get; set; } = new List<SelectListItem>();
     public IList<SelectListItem> AvailableResources { get; set; } = new List<SelectListItem>();
+    public IList<SelectListItem> AvailableSchedulePresets { get; set; } = new List<SelectListItem>();
 }
 
 public record ProductConfigListModel : BasePagedListModel<ProductConfigModel>
+{
+}
+
+public record BookingProductSelectSearchModel : BaseSearchModel
+{
+    [NopResourceDisplayName("Admin.Catalog.Products.List.SearchProductName")]
+    public string SearchProductName { get; set; }
+
+    public int SelectedProductId { get; set; }
+}
+
+public record BookingProductSelectModel : BaseNopEntityModel
+{
+    public string Name { get; set; }
+
+    public bool Published { get; set; }
+}
+
+public record BookingProductSelectListModel : BasePagedListModel<BookingProductSelectModel>
 {
 }

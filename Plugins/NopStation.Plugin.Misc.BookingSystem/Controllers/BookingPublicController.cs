@@ -6,6 +6,7 @@ using Nop.Core.Domain.Orders;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
 using Nop.Services.Customers;
+using Nop.Services.Helpers;
 using Nop.Services.Localization;
 using Nop.Services.Orders;
 using Nop.Services.Seo;
@@ -33,6 +34,7 @@ public class BookingPublicController : BasePluginController
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IOrderService _orderService;
     private readonly IUrlRecordService _urlRecordService;
+    private readonly IDateTimeHelper _dateTimeHelper;
     private readonly BookingSystemSettings _settings;
 
     #endregion
@@ -52,6 +54,7 @@ public class BookingPublicController : BasePluginController
         IGenericAttributeService genericAttributeService,
         IOrderService orderService,
         IUrlRecordService urlRecordService,
+        IDateTimeHelper dateTimeHelper,
         BookingSystemSettings settings)
     {
         _bookingService = bookingService;
@@ -66,6 +69,7 @@ public class BookingPublicController : BasePluginController
         _genericAttributeService = genericAttributeService;
         _orderService = orderService;
         _urlRecordService = urlRecordService;
+        _dateTimeHelper = dateTimeHelper;
         _settings = settings;
     }
 
@@ -74,26 +78,36 @@ public class BookingPublicController : BasePluginController
     #region Utilities
 
     /// <summary>
-    /// Slot values from /booking/availability are UTC wall-clock without a 'Z'.
-    /// Treat unspecified values as UTC so validation matches the slot picker.
+    /// Slot picker values are UTC with a trailing 'Z'. Date-only and datetime-local
+    /// values from the widget/reschedule form are store/user wall-clock times.
     /// </summary>
-    private static bool TryParseBookingDateUtc(string value, out DateTime utc)
+    private async Task<DateTime?> TryParseBookingDateUtcAsync(string value)
     {
-        utc = default;
         if (string.IsNullOrWhiteSpace(value))
-            return false;
+            return null;
 
         if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) &&
             !DateTime.TryParse(value, out dt))
-            return false;
+            return null;
 
-        utc = dt.Kind switch
-        {
-            DateTimeKind.Utc => dt,
-            DateTimeKind.Local => dt.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-        };
-        return true;
+        if (dt.Kind == DateTimeKind.Utc)
+            return dt;
+        if (dt.Kind == DateTimeKind.Local)
+            return dt.ToUniversalTime();
+
+        var timeZone = await _dateTimeHelper.GetCurrentTimeZoneAsync();
+        return _dateTimeHelper.ConvertToUtcTime(DateTime.SpecifyKind(dt, DateTimeKind.Unspecified), timeZone);
+    }
+
+    private static string ToUtcIso(DateTime utc)
+    {
+        return DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    }
+
+    private DateTime ToStoreUtcRangeStart(DateTime date)
+    {
+        var local = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
+        return _dateTimeHelper.ConvertToUtcTime(local, _dateTimeHelper.DefaultStoreTimeZone);
     }
 
     #endregion
@@ -103,24 +117,24 @@ public class BookingPublicController : BasePluginController
     [HttpGet]
     public async Task<IActionResult> GetAvailability(int productId, DateTime startDate, DateTime endDate, int durationMinutes = 0)
     {
-        // Date-only values from the widget should be treated as UTC calendar days
+        // Date-only values from the widget are store-local calendar days (09:00 means 9am at the store, not UTC).
         DateTime startUtc;
         DateTime endUtc;
         if (startDate.TimeOfDay == TimeSpan.Zero && endDate.TimeOfDay == TimeSpan.Zero)
         {
-            startUtc = DateTime.SpecifyKind(startDate.Date, DateTimeKind.Utc);
-            endUtc = DateTime.SpecifyKind(endDate.Date, DateTimeKind.Utc);
+            startUtc = ToStoreUtcRangeStart(startDate);
+            endUtc = ToStoreUtcRangeStart(endDate);
             if (endUtc <= startUtc)
                 endUtc = startUtc.AddDays(1);
         }
         else
         {
-            startUtc = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-            endUtc = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
-            if (startDate.Kind == DateTimeKind.Local)
-                startUtc = startDate.ToUniversalTime();
-            if (endDate.Kind == DateTimeKind.Local)
-                endUtc = endDate.ToUniversalTime();
+            startUtc = startDate.Kind == DateTimeKind.Local
+                ? startDate.ToUniversalTime()
+                : _dateTimeHelper.ConvertToUtcTime(DateTime.SpecifyKind(startDate, DateTimeKind.Unspecified), _dateTimeHelper.DefaultStoreTimeZone);
+            endUtc = endDate.Kind == DateTimeKind.Local
+                ? endDate.ToUniversalTime()
+                : _dateTimeHelper.ConvertToUtcTime(DateTime.SpecifyKind(endDate, DateTimeKind.Unspecified), _dateTimeHelper.DefaultStoreTimeZone);
         }
 
         var customer = await _workContext.GetCurrentCustomerAsync();
@@ -137,34 +151,45 @@ public class BookingPublicController : BasePluginController
         object slots;
         if (timedSlots.Count > 0)
         {
-            slots = timedSlots
-                .Where(s => showBooked || s.IsAvailable)
-                .Select(s => new
+            var timed = new List<object>();
+            foreach (var s in timedSlots.Where(s => showBooked || s.IsAvailable))
+            {
+                var userStart = await _dateTimeHelper.ConvertToUserTimeAsync(s.StartUtc, DateTimeKind.Utc);
+                var userEnd = await _dateTimeHelper.ConvertToUserTimeAsync(s.EndUtc, DateTimeKind.Utc);
+                timed.Add(new
                 {
-                    value = s.StartUtc.ToString("yyyy-MM-ddTHH:mm:ss"),
-                    label = s.StartUtc.ToString("h:mm tt"),
-                    endValue = s.EndUtc.ToString("yyyy-MM-ddTHH:mm:ss"),
-                    endLabel = s.EndUtc.ToString("h:mm tt"),
+                    value = ToUtcIso(s.StartUtc),
+                    label = userStart.ToString("h:mm tt"),
+                    endValue = ToUtcIso(s.EndUtc),
+                    endLabel = userEnd.ToString("h:mm tt"),
                     remaining = s.Remaining,
                     capacity = s.Capacity,
                     bookedQuantity = s.BookedQuantity,
                     booked = !s.IsAvailable
-                }).ToList();
+                });
+            }
+            slots = timed;
         }
         else
         {
-            slots = (await _bookingService.GetAvailableSlotsAsync(productId, startUtc, endUtc, customer?.Id, durationMinutes))
-                .Select(s => new
+            var days = new List<object>();
+            foreach (var s in await _bookingService.GetAvailableSlotsAsync(productId, startUtc, endUtc, customer?.Id, durationMinutes))
+            {
+                var userStart = await _dateTimeHelper.ConvertToUserTimeAsync(s, DateTimeKind.Utc);
+                var userEnd = await _dateTimeHelper.ConvertToUserTimeAsync(s.AddMinutes(durationMinutes), DateTimeKind.Utc);
+                days.Add(new
                 {
-                    value = s.ToString("yyyy-MM-ddTHH:mm:ss"),
-                    label = s.ToString("ddd, MMM d"),
-                    endValue = s.AddMinutes(durationMinutes).ToString("yyyy-MM-ddTHH:mm:ss"),
-                    endLabel = s.AddMinutes(durationMinutes).ToString("ddd, MMM d"),
+                    value = ToUtcIso(s),
+                    label = userStart.ToString("ddd, MMM d"),
+                    endValue = ToUtcIso(s.AddMinutes(durationMinutes)),
+                    endLabel = userEnd.ToString("ddd, MMM d"),
                     remaining = 1,
                     capacity = 1,
                     bookedQuantity = 0,
                     booked = false
-                }).ToList();
+                });
+            }
+            slots = days;
         }
 
         return Json(new
@@ -185,7 +210,9 @@ public class BookingPublicController : BasePluginController
         if (request == null || request.ProductId == 0 || string.IsNullOrWhiteSpace(request.StartDate) || string.IsNullOrWhiteSpace(request.EndDate))
             return Json(new { success = false, message = "Invalid parameters." });
 
-        if (!TryParseBookingDateUtc(request.StartDate, out var startUtc) || !TryParseBookingDateUtc(request.EndDate, out var endUtc))
+        var startUtc = await TryParseBookingDateUtcAsync(request.StartDate);
+        var endUtc = await TryParseBookingDateUtcAsync(request.EndDate);
+        if (!startUtc.HasValue || !endUtc.HasValue)
             return Json(new { success = false, message = "Invalid date format." });
 
         if (request.Quantity < 1)
@@ -198,8 +225,8 @@ public class BookingPublicController : BasePluginController
 
         var price = await _bookingService.CalculateBookingPriceAsync(
             request.ProductId,
-            startUtc,
-            endUtc,
+            startUtc.Value,
+            endUtc.Value,
             request.SelectedAddonIds,
             quantity);
 
@@ -219,9 +246,13 @@ public class BookingPublicController : BasePluginController
             string.IsNullOrWhiteSpace(request.StartDate) || string.IsNullOrWhiteSpace(request.EndDate))
             return Json(new { success = false, message = "Please select start and end date/time." });
 
-        if (!TryParseBookingDateUtc(request.StartDate, out var startUtc) || !TryParseBookingDateUtc(request.EndDate, out var endUtc))
+        var parsedStart = await TryParseBookingDateUtcAsync(request.StartDate);
+        var parsedEnd = await TryParseBookingDateUtcAsync(request.EndDate);
+        if (!parsedStart.HasValue || !parsedEnd.HasValue)
             return Json(new { success = false, message = "Invalid date format." });
 
+        var startUtc = parsedStart.Value;
+        var endUtc = parsedEnd.Value;
         if (endUtc <= startUtc)
             return Json(new { success = false, message = "End must be after start." });
 
@@ -373,23 +404,24 @@ public class BookingPublicController : BasePluginController
         if (config == null)
             return Json(new { success = false, message = "Product configuration not found." });
 
-        if (!TryParseBookingDateUtc(requestedStart, out var startUtc))
+        var startUtc = await TryParseBookingDateUtcAsync(requestedStart);
+        if (!startUtc.HasValue)
             return Json(new { success = false, message = "Pick a date or session first." });
 
-        if (startUtc < DateTime.UtcNow)
+        if (startUtc.Value < DateTime.UtcNow)
             return Json(new { success = false, message = "That session has already started." });
 
-        DateTime? endUtc = TryParseBookingDateUtc(requestedEnd, out var parsedEnd) ? parsedEnd : null;
+        var endUtc = await TryParseBookingDateUtcAsync(requestedEnd);
         var slotEnd = endUtc ?? (config.SlotLengthMinutes > 0
-            ? startUtc.AddMinutes(Math.Max(config.SlotLengthMinutes, 60))
-            : startUtc.AddDays(1));
+            ? startUtc.Value.AddMinutes(Math.Max(config.SlotLengthMinutes, 60))
+            : startUtc.Value.AddDays(1));
 
-        if (await _bookingService.IsSlotAvailableAsync(productId, startUtc, slotEnd, 1, customer.Id))
+        if (await _bookingService.IsSlotAvailableAsync(productId, startUtc.Value, slotEnd, 1, customer.Id))
             return Json(new { success = false, message = "This session still has open seats. Book it instead of joining the waitlist." });
 
         try
         {
-            await _waitlistService.JoinWaitlistAsync(customer.Id, config.Id, startUtc, endUtc);
+            await _waitlistService.JoinWaitlistAsync(customer.Id, config.Id, startUtc.Value, endUtc);
             return Json(new { success = true, message = "You're on the waitlist. We'll email you if a seat opens." });
         }
         catch (Exception ex)
@@ -415,8 +447,9 @@ public class BookingPublicController : BasePluginController
             return RedirectToAction("Index", "Home");
 
         var seName = await _urlRecordService.GetSeNameAsync(product);
-        var date = entry.RequestedStartDateTimeUtc.ToString("yyyy-MM-dd");
-        var start = entry.RequestedStartDateTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss");
+        var localStart = await _dateTimeHelper.ConvertToUserTimeAsync(entry.RequestedStartDateTimeUtc, DateTimeKind.Utc);
+        var date = localStart.ToString("yyyy-MM-dd");
+        var start = ToUtcIso(entry.RequestedStartDateTimeUtc);
         return LocalRedirect($"/{seName}?date={date}&start={Uri.EscapeDataString(start)}&claimed=1");
     }
 
@@ -491,7 +524,9 @@ public class BookingPublicController : BasePluginController
                     OrderUrl = $"/orderdetails/{order.Id}",
                     StartDateTimeUtc = details.StartDateTimeUtc,
                     EndDateTimeUtc = details.EndDateTimeUtc,
-                    SlotSummary = FormatBookingWindow(details.StartDateTimeUtc, details.EndDateTimeUtc, timed),
+                    RescheduleStartLocal = (await _dateTimeHelper.ConvertToUserTimeAsync(details.StartDateTimeUtc, DateTimeKind.Utc)).ToString("yyyy-MM-ddTHH:mm"),
+                    RescheduleEndLocal = (await _dateTimeHelper.ConvertToUserTimeAsync(details.EndDateTimeUtc, DateTimeKind.Utc)).ToString("yyyy-MM-ddTHH:mm"),
+                    SlotSummary = await FormatBookingWindowAsync(details.StartDateTimeUtc, details.EndDateTimeUtc, timed),
                     BookingStatus = details.BookingStatus.ToString(),
                     StatusCss = details.BookingStatus switch
                     {
@@ -531,7 +566,7 @@ public class BookingPublicController : BasePluginController
             {
                 ProductName = product?.Name ?? "Waitlisted session",
                 ProductUrl = string.IsNullOrEmpty(seName) ? "#" : "/" + seName,
-                SlotSummary = FormatBookingWindow(entry.RequestedStartDateTimeUtc, end, timed),
+                SlotSummary = await FormatBookingWindowAsync(entry.RequestedStartDateTimeUtc, end, timed),
                 Status = entry.Status.ToString(),
                 StatusCss = entry.Status == WaitlistEntryStatus.Notified ? "is-hold" : "is-muted",
                 ClaimUrl = entry.Status == WaitlistEntryStatus.Notified
@@ -554,10 +589,13 @@ public class BookingPublicController : BasePluginController
         if (!_settings.EnableCustomerSelfReschedule)
             return Json(new { success = false, message = "Rescheduling is disabled." });
 
-        if (request == null || request.BookingId <= 0 ||
-            !TryParseBookingDateUtc(request.StartDate, out var startUtc) ||
-            !TryParseBookingDateUtc(request.EndDate, out var endUtc))
+        var parsedStart = await TryParseBookingDateUtcAsync(request?.StartDate);
+        var parsedEnd = await TryParseBookingDateUtcAsync(request?.EndDate);
+        if (request == null || request.BookingId <= 0 || !parsedStart.HasValue || !parsedEnd.HasValue)
             return Json(new { success = false, message = "Invalid dates." });
+
+        var startUtc = parsedStart.Value;
+        var endUtc = parsedEnd.Value;
 
         var details = await _bookingService.GetBookingOrderItemDetailsByIdAsync(request.BookingId);
         if (details == null)
@@ -654,15 +692,18 @@ public class BookingPublicController : BasePluginController
             CustomerName = customer != null ? await _customerService.GetCustomerFullNameAsync(customer) : null,
             StartDateTimeUtc = details?.StartDateTimeUtc ?? default,
             EndDateTimeUtc = details?.EndDateTimeUtc ?? default,
-            SlotSummary = details != null ? FormatBookingWindow(startDisplay, endDisplay, timed) : null,
+            SlotSummary = details != null ? await FormatBookingWindowAsync(startDisplay, endDisplay, timed) : null,
             BookingTypeName = config?.BookingType.ToString()
         };
 
         return View("~/Plugins/NopStation.Plugin.Misc.BookingSystem/Views/BookingPublic/PassDetails.cshtml", model);
     }
 
-    private static string FormatBookingWindow(DateTime start, DateTime end, bool timed)
+    private async Task<string> FormatBookingWindowAsync(DateTime startUtc, DateTime endUtc, bool timed)
     {
+        var start = await _dateTimeHelper.ConvertToUserTimeAsync(startUtc, DateTimeKind.Utc);
+        var end = await _dateTimeHelper.ConvertToUserTimeAsync(endUtc, DateTimeKind.Utc);
+
         if (!timed)
         {
             var lastNight = end.TimeOfDay == TimeSpan.Zero ? end.AddDays(-1) : end;

@@ -22,7 +22,9 @@ public class BookingSystemNameCompatibility : INameCompatibility
         { typeof(BookingOrderItemDetails), "NS_Booking_OrderItemDetails" },
         { typeof(QRCodePass), "NS_Booking_QRCodePass" },
         { typeof(ScanLog), "NS_Booking_ScanLog" },
-        { typeof(BookingCartHold), "NS_Booking_CartHold" }
+        { typeof(BookingCartHold), "NS_Booking_CartHold" },
+        { typeof(BookingSchedulePreset), "NS_Booking_SchedulePreset" },
+        { typeof(BookingScheduleHour), "NS_Booking_ScheduleHour" }
     };
 
     public Dictionary<(Type, string), string> ColumnName => new();

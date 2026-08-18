@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Nop.Core.Domain.Catalog;
 using Nop.Services.Catalog;
 using Nop.Services.Configuration;
 using Nop.Services.Customers;
@@ -99,41 +100,29 @@ public class BookingSystemAdminController : BasePluginController
         return items;
     }
 
-    private async Task<IList<SelectListItem>> PrepareProductOptionsAsync(int selectedId = 0)
+    private async Task<IList<SelectListItem>> PrepareResourceOptionsAsync(int selectedId = 0)
     {
-        var products = await _productService.SearchProductsAsync(
-            showHidden: true,
-            pageSize: 500);
+        var noneText = await _localizationService.GetResourceAsync(
+            "NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId.None");
+        if (string.IsNullOrWhiteSpace(noneText) || noneText.StartsWith("NopStation.Plugins.BookingSystem.", StringComparison.Ordinal))
+            noneText = "None";
 
         var items = new List<SelectListItem>
         {
-            new() { Text = await _localizationService.GetResourceAsync("Admin.Common.Select"), Value = "0" }
+            new() { Text = noneText, Value = "0", Selected = selectedId <= 0 }
         };
-        items.AddRange(products
-            .Where(p => !p.Deleted)
-            .OrderBy(p => p.Name)
-            .Select(p => new SelectListItem
-            {
-                Text = $"{p.Name} (Id: {p.Id})",
-                Value = p.Id.ToString(),
-                Selected = p.Id == selectedId
-            }));
-        return items;
-    }
 
-    private async Task<IList<SelectListItem>> PrepareResourceOptionsAsync(IList<int> selectedIds = null)
-    {
-        selectedIds ??= new List<int>();
         var resources = await _bookingService.GetAllResourcesAsync();
-        return resources
+        items.AddRange(resources
             .Where(r => r.Active)
             .OrderBy(r => r.Name)
             .Select(r => new SelectListItem
             {
                 Text = $"{r.Name} ({r.ResourceType})",
                 Value = r.Id.ToString(),
-                Selected = selectedIds.Contains(r.Id)
-            }).ToList();
+                Selected = r.Id == selectedId
+            }));
+        return items;
     }
 
     private static bool _cartHoldTimerLocalesEnsured;
@@ -141,9 +130,39 @@ public class BookingSystemAdminController : BasePluginController
     private async Task PrepareProductConfigModelAsync(ProductConfigModel model)
     {
         await EnsureCartHoldTimerLocaleResourcesAsync();
-        model.AvailableProducts = await PrepareProductOptionsAsync(model.ProductId);
+        if (model.ProductId > 0 && string.IsNullOrWhiteSpace(model.ProductName))
+        {
+            var product = await _productService.GetProductByIdAsync(model.ProductId);
+            model.ProductName = product?.Name;
+        }
+
         model.AvailableBookingTypes = EnumOptions<BookingType>(model.BookingTypeId);
-        model.AvailableResources = await PrepareResourceOptionsAsync(model.SelectedResourceIds);
+        model.AvailableResources = await PrepareResourceOptionsAsync(model.SelectedResourceId);
+        model.AvailableSchedulePresets = await PrepareSchedulePresetOptionsAsync(model.CopySchedulePresetId);
+        if (model.WeeklyHours == null || model.WeeklyHours.Count == 0)
+            model.WeeklyHours = await LoadProductWeeklyHoursAsync(model.Id, model.SelectedResourceId);
+    }
+
+    private async Task<IList<SelectListItem>> PrepareSchedulePresetOptionsAsync(int selectedId = 0)
+    {
+        var noneText = await _localizationService.GetResourceAsync(
+            "NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopySchedulePresetId.None");
+        if (string.IsNullOrWhiteSpace(noneText) || noneText.StartsWith("NopStation.Plugins.BookingSystem.", StringComparison.Ordinal))
+            noneText = "Choose a shortcut";
+
+        var items = new List<SelectListItem>
+        {
+            new() { Text = noneText, Value = "0", Selected = selectedId <= 0 }
+        };
+
+        var presets = await _bookingService.GetAllSchedulePresetsAsync();
+        items.AddRange(presets.Select(p => new SelectListItem
+        {
+            Text = p.Name,
+            Value = p.Id.ToString(),
+            Selected = p.Id == selectedId
+        }));
+        return items;
     }
 
     private async Task EnsureCartHoldTimerLocaleResourcesAsync()
@@ -157,20 +176,64 @@ public class BookingSystemAdminController : BasePluginController
             ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.EnableCartHoldTimer.Hint"] = "When enabled, adding this item to the cart starts a countdown and holds the slot. Turn off if this product should not reserve inventory or expire in the cart.",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCartHoldTimer"] = "Enable cart hold timers",
             ["NopStation.Plugins.BookingSystem.Admin.Configuration.Fields.EnableCartHoldTimer.Hint"] = "Store-wide switch. When off, no booking shows a countdown or holds inventory until the order is placed. Individual products can also turn the timer off.",
-            ["NopStation.Plugins.BookingSystem.Cart.Added"] = "Added to your cart."
+            ["NopStation.Plugins.BookingSystem.Cart.Added"] = "Added to your cart.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.Choose"] = "Choose a product",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.None"] = "No product selected",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ProductId.Hint"] = "Search and choose the catalog product this booking configuration belongs to.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId"] = "Linked resource",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId.Hint"] = "Optional staff, room, or equipment this product uses. Days and times are set on this product below; use a shortcut to copy hours quickly.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId.None"] = "None",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.WeeklyHours"] = "Days and times",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.WeeklyHours.Hint"] = "Open days and hours for this product. Closed weekdays are not offered on the storefront calendar.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopySchedulePresetId"] = "Copy from shortcut",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopySchedulePresetId.Hint"] = "Reusable week pattern. Create shortcuts under Booking System → Schedule shortcuts.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopySchedulePresetId.None"] = "Choose a shortcut",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopyScheduleResourceId"] = "Copy from resource",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.CopyScheduleResourceId.Hint"] = "Fill this product's hours from a staff or room schedule, then adjust as needed.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ApplyScheduleShortcut"] = "Apply",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.ApplyScheduleShortcut.Required"] = "Choose a shortcut or a resource first.",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Title"] = "Schedule shortcuts",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Hint"] = "Reusable day and time patterns you can apply to any bookable product.",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.AddNew"] = "Add a shortcut",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.EditDetails"] = "Edit shortcut",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.BackToList"] = "back to schedule shortcuts",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Added"] = "The schedule shortcut has been added.",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Updated"] = "The schedule shortcut has been updated.",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.Name"] = "Name",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.Name.Hint"] = "Example: Weekdays 9–6, Weekend only.",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.DisplayOrder"] = "Display order",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.WeeklyHours"] = "Days and times",
+            ["NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Fields.WeeklyHours.Hint"] = "Hours copied onto a product when this shortcut is applied.",
+            ["NopStation.Plugins.BookingSystem.Admin.Menu.SchedulePresets"] = "Schedule shortcuts",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.SelectedResourceId.None"] = "None",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.LeadTimeHours.Hint"] = "Minimum hours of notice required before a booking can start.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.BufferTimeMinutes.Hint"] = "Minutes blocked after each booking for prep or cleaning.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.WaitlistEnabled.Hint"] = "Allow customers to join a waitlist when this product is fully booked.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Fields.QRCodePassEnabled.Hint"] = "Issue a QR digital pass after a paid booking.",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Product"] = "Product",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Resource"] = "Linked resource",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Schedule"] = "Schedule",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Availability"] = "Availability",
+            ["NopStation.Plugins.BookingSystem.Admin.ProductConfigs.Block.Checkout"] = "Checkout"
         });
         _cartHoldTimerLocalesEnsured = true;
     }
 
-    private async Task SyncResourceMappingsAsync(int configId, IList<int> selectedResourceIds)
+    private async Task SyncResourceMappingsAsync(int configId, int resourceId)
     {
-        selectedResourceIds ??= new List<int>();
         var existing = await _bookingService.GetResourceMappingsByConfigIdAsync(configId);
-        foreach (var mapping in existing.Where(m => !selectedResourceIds.Contains(m.ResourceId)).ToList())
+        if (resourceId <= 0)
+        {
+            foreach (var mapping in existing)
+                await _bookingService.DeleteResourceMappingAsync(mapping);
+            return;
+        }
+
+        var keep = existing.FirstOrDefault(m => m.ResourceId == resourceId);
+        foreach (var mapping in existing.Where(m => m.ResourceId != resourceId).ToList())
             await _bookingService.DeleteResourceMappingAsync(mapping);
 
-        var existingIds = existing.Select(m => m.ResourceId).ToHashSet();
-        foreach (var resourceId in selectedResourceIds.Where(id => id > 0 && !existingIds.Contains(id)))
+        if (keep == null)
         {
             await _bookingService.InsertResourceMappingAsync(new BookingResourceMapping
             {
@@ -306,7 +369,7 @@ public class BookingSystemAdminController : BasePluginController
                 row.StartTime = TimeSpan.FromMinutes(match.StartMinutes).ToString(@"hh\:mm");
                 row.EndTime = TimeSpan.FromMinutes(match.EndMinutes).ToString(@"hh\:mm");
             }
-            else if (weekly.Any(s => s.DayOfWeek == row.DayOfWeek))
+            else
             {
                 row.IsOpen = false;
             }
@@ -329,7 +392,18 @@ public class BookingSystemAdminController : BasePluginController
         foreach (var row in rows)
         {
             if (!row.IsOpen)
+            {
+                await _bookingService.InsertResourceScheduleAsync(new ResourceSchedule
+                {
+                    ResourceId = resourceId,
+                    IsAvailable = false,
+                    DayOfWeek = row.DayOfWeek,
+                    StartMinutes = 0,
+                    EndMinutes = 24 * 60
+                });
                 continue;
+            }
+
             if (!TimeSpan.TryParse(row.StartTime, CultureInfo.InvariantCulture, out var start))
                 start = TimeSpan.FromHours(9);
             if (!TimeSpan.TryParse(row.EndTime, CultureInfo.InvariantCulture, out var end))
@@ -346,6 +420,89 @@ public class BookingSystemAdminController : BasePluginController
                 EndMinutes = (int)end.TotalMinutes
             });
         }
+    }
+
+    private static IList<BookingScheduleHour> ToScheduleHours(IList<WeeklyScheduleRowModel> rows)
+    {
+        var hours = new List<BookingScheduleHour>();
+        if (rows == null)
+            return hours;
+
+        foreach (var row in rows)
+        {
+            if (!row.IsOpen)
+            {
+                hours.Add(new BookingScheduleHour
+                {
+                    IsAvailable = false,
+                    DayOfWeek = row.DayOfWeek,
+                    StartMinutes = 0,
+                    EndMinutes = 24 * 60
+                });
+                continue;
+            }
+
+            if (!TimeSpan.TryParse(row.StartTime, CultureInfo.InvariantCulture, out var start))
+                start = TimeSpan.FromHours(9);
+            if (!TimeSpan.TryParse(row.EndTime, CultureInfo.InvariantCulture, out var end))
+                end = TimeSpan.FromHours(18);
+            if (end <= start)
+                continue;
+
+            hours.Add(new BookingScheduleHour
+            {
+                IsAvailable = true,
+                DayOfWeek = row.DayOfWeek,
+                StartMinutes = (int)start.TotalMinutes,
+                EndMinutes = (int)end.TotalMinutes
+            });
+        }
+
+        return hours;
+    }
+
+    private static IList<WeeklyScheduleRowModel> ToWeeklyRows(IList<BookingScheduleHour> hours)
+    {
+        var rows = DefaultWeeklyHours();
+        if (hours == null || hours.Count == 0)
+            return rows;
+
+        foreach (var row in rows)
+        {
+            var match = hours.FirstOrDefault(h => h.DayOfWeek == row.DayOfWeek && h.IsAvailable);
+            if (match != null)
+            {
+                row.IsOpen = true;
+                row.StartTime = TimeSpan.FromMinutes(match.StartMinutes).ToString(@"hh\:mm");
+                row.EndTime = TimeSpan.FromMinutes(match.EndMinutes).ToString(@"hh\:mm");
+            }
+            else
+            {
+                row.IsOpen = false;
+            }
+        }
+
+        return rows;
+    }
+
+    private async Task<IList<WeeklyScheduleRowModel>> LoadProductWeeklyHoursAsync(int configId, int resourceId)
+    {
+        if (configId > 0)
+        {
+            var hours = await _bookingService.GetScheduleHoursAsync(ScheduleHourOwnerType.ProductConfig, configId);
+            if (hours.Count > 0)
+                return ToWeeklyRows(hours);
+        }
+
+        if (resourceId > 0)
+            return await LoadWeeklyHoursAsync(resourceId);
+
+        return DefaultWeeklyHours();
+    }
+
+    private async Task SaveOwnerHoursAsync(ScheduleHourOwnerType ownerType, int ownerId, IList<WeeklyScheduleRowModel> rows)
+    {
+        await _bookingService.ReplaceScheduleHoursAsync(ownerType, ownerId, ToScheduleHours(rows));
     }
 
     private static string CalendarColor(BookingStatus status, BookingType type) => (status, type) switch
@@ -493,7 +650,8 @@ public class BookingSystemAdminController : BasePluginController
                 Enabled = model.Enabled
             };
             await _bookingService.InsertBookingProductConfigAsync(config);
-            await SyncResourceMappingsAsync(config.Id, model.SelectedResourceIds);
+            await SyncResourceMappingsAsync(config.Id, model.SelectedResourceId);
+            await SaveOwnerHoursAsync(ScheduleHourOwnerType.ProductConfig, config.Id, model.WeeklyHours);
 
             if (model.PrepareProductForCheckout)
                 await PrepareProductForBookingCheckoutAsync(config.ProductId);
@@ -534,7 +692,7 @@ public class BookingSystemAdminController : BasePluginController
             EnableCartHoldTimer = config.EnableCartHoldTimer,
             Enabled = config.Enabled,
             PrepareProductForCheckout = true,
-            SelectedResourceIds = mappings.Select(m => m.ResourceId).ToList()
+            SelectedResourceId = mappings.FirstOrDefault()?.ResourceId ?? 0
         };
         await PrepareProductConfigModelAsync(model);
         return View(ViewRoot + "ProductConfigEdit.cshtml", model);
@@ -573,7 +731,8 @@ public class BookingSystemAdminController : BasePluginController
             config.EnableCartHoldTimer = model.EnableCartHoldTimer;
             config.Enabled = model.Enabled;
             await _bookingService.UpdateBookingProductConfigAsync(config);
-            await SyncResourceMappingsAsync(config.Id, model.SelectedResourceIds);
+            await SyncResourceMappingsAsync(config.Id, model.SelectedResourceId);
+            await SaveOwnerHoursAsync(ScheduleHourOwnerType.ProductConfig, config.Id, model.WeeklyHours);
 
             if (model.PrepareProductForCheckout)
                 await PrepareProductForBookingCheckoutAsync(config.ProductId);
@@ -603,6 +762,218 @@ public class BookingSystemAdminController : BasePluginController
         }
 
         return new NullJsonResult();
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ScheduleHoursJson(int presetId = 0, int resourceId = 0)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        IList<WeeklyScheduleRowModel> rows;
+        if (presetId > 0)
+        {
+            var hours = await _bookingService.GetScheduleHoursAsync(ScheduleHourOwnerType.Preset, presetId);
+            rows = ToWeeklyRows(hours);
+        }
+        else if (resourceId > 0)
+        {
+            rows = await LoadWeeklyHoursAsync(resourceId);
+        }
+        else
+        {
+            rows = DefaultWeeklyHours();
+        }
+
+        return Json(new
+        {
+            hours = rows.Select(r => new
+            {
+                dayOfWeek = r.DayOfWeek,
+                isOpen = r.IsOpen,
+                startTime = r.StartTime,
+                endTime = r.EndTime
+            })
+        });
+    }
+
+    #endregion
+
+    #region Schedule presets
+
+    public async Task<IActionResult> SchedulePresets()
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var model = new SchedulePresetSearchModel();
+        model.SetGridPageSize();
+        return View(ViewRoot + "SchedulePresets.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> SchedulePresetList(SchedulePresetSearchModel searchModel)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var presets = await _bookingService.GetAllSchedulePresetsAsync();
+        var paged = presets.ToPagedList(searchModel);
+        var model = new SchedulePresetListModel().PrepareToGrid(searchModel, paged, () => paged.Select(p => new SchedulePresetModel
+        {
+            Id = p.Id,
+            Name = p.Name,
+            DisplayOrder = p.DisplayOrder
+        }));
+        return Json(model);
+    }
+
+    public async Task<IActionResult> SchedulePresetCreate()
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var model = new SchedulePresetModel
+        {
+            WeeklyHours = DefaultWeeklyHours()
+        };
+        return View(ViewRoot + "SchedulePresetCreate.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> SchedulePresetCreate(SchedulePresetModel model)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        if (ModelState.IsValid)
+        {
+            var preset = new BookingSchedulePreset
+            {
+                Name = model.Name?.Trim(),
+                DisplayOrder = model.DisplayOrder
+            };
+            await _bookingService.InsertSchedulePresetAsync(preset);
+            await SaveOwnerHoursAsync(ScheduleHourOwnerType.Preset, preset.Id, model.WeeklyHours);
+            _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Added"));
+            return RedirectToAction(nameof(SchedulePresets));
+        }
+
+        model.WeeklyHours ??= DefaultWeeklyHours();
+        return View(ViewRoot + "SchedulePresetCreate.cshtml", model);
+    }
+
+    public async Task<IActionResult> SchedulePresetEdit(int id)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var preset = await _bookingService.GetSchedulePresetByIdAsync(id);
+        if (preset == null)
+            return RedirectToAction(nameof(SchedulePresets));
+
+        var hours = await _bookingService.GetScheduleHoursAsync(ScheduleHourOwnerType.Preset, preset.Id);
+        var model = new SchedulePresetModel
+        {
+            Id = preset.Id,
+            Name = preset.Name,
+            DisplayOrder = preset.DisplayOrder,
+            WeeklyHours = ToWeeklyRows(hours)
+        };
+        return View(ViewRoot + "SchedulePresetEdit.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> SchedulePresetEdit(SchedulePresetModel model)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var preset = await _bookingService.GetSchedulePresetByIdAsync(model.Id);
+        if (preset == null)
+            return RedirectToAction(nameof(SchedulePresets));
+
+        if (ModelState.IsValid)
+        {
+            preset.Name = model.Name?.Trim();
+            preset.DisplayOrder = model.DisplayOrder;
+            await _bookingService.UpdateSchedulePresetAsync(preset);
+            await SaveOwnerHoursAsync(ScheduleHourOwnerType.Preset, preset.Id, model.WeeklyHours);
+            _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("NopStation.Plugins.BookingSystem.Admin.SchedulePresets.Updated"));
+            return RedirectToAction(nameof(SchedulePresets));
+        }
+
+        model.WeeklyHours ??= DefaultWeeklyHours();
+        return View(ViewRoot + "SchedulePresetEdit.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> SchedulePresetDelete(int id)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var preset = await _bookingService.GetSchedulePresetByIdAsync(id);
+        if (preset != null)
+            await _bookingService.DeleteSchedulePresetAsync(preset);
+
+        return new NullJsonResult();
+    }
+
+    #endregion
+
+    #region Product picker
+
+    public async Task<IActionResult> ProductAddPopup()
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var model = new BookingProductSelectSearchModel();
+        model.SetPopupGridPageSize();
+        return View(ViewRoot + "ProductAddPopup.cshtml", model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> ProductAddPopupList(BookingProductSelectSearchModel searchModel)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var products = await _productService.SearchProductsAsync(
+            showHidden: true,
+            keywords: searchModel.SearchProductName,
+            pageIndex: searchModel.Page - 1,
+            pageSize: searchModel.PageSize,
+            orderBy: ProductSortingEnum.NameAsc);
+
+        var model = new BookingProductSelectListModel().PrepareToGrid(searchModel, products, () =>
+            products.Select(p => new BookingProductSelectModel
+            {
+                Id = p.Id,
+                Name = p.Name,
+                Published = p.Published
+            }).ToList());
+
+        return Json(model);
+    }
+
+    [HttpPost]
+    [FormValueRequired("save")]
+    public async Task<IActionResult> ProductAddPopup(BookingProductSelectSearchModel model)
+    {
+        if (!await CanManageAsync())
+            return AccessDeniedView();
+
+        var product = await _productService.GetProductByIdAsync(model.SelectedProductId);
+        if (product == null || product.Deleted)
+            return Content("Cannot load a product");
+
+        ViewBag.RefreshPage = true;
+        ViewBag.productId = product.Id;
+        ViewBag.productName = product.Name;
+
+        return View(ViewRoot + "ProductAddPopup.cshtml", new BookingProductSelectSearchModel());
     }
 
     #endregion

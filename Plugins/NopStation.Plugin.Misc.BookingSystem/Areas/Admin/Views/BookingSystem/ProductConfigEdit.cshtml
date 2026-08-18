@@ -5,29 +5,21 @@
     ViewBag.PageTitle = T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.EditDetails").Text;
 }
 
-<form asp-controller="BookingSystemAdmin" asp-action="ProductConfigEdit" method="post">
+<form asp-controller="BookingSystemAdmin" asp-action="ProductConfigEdit" method="post" id="product-config-form">
     <div class="content-header clearfix">
         <h1 class="float-left">
             @T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.EditDetails") - @(Model.ProductName ?? $"#{Model.ProductId}")
-            <small><i class="fas fa-arrow-circle-left"></i><a asp-action="ProductConfigs">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.BackToList")</a></small>
+            <small>
+                <i class="fas fa-arrow-circle-left"></i>
+                <a asp-action="ProductConfigs">@T("NopStation.Plugins.BookingSystem.Admin.ProductConfigs.BackToList")</a>
+            </small>
         </h1>
         <div class="float-right">
-            <button type="submit" name="save" class="btn btn-primary"><i class="far fa-save"></i> @T("Admin.Common.Save")</button>
+            <button type="submit" name="save" class="btn btn-primary">
+                <i class="far fa-floppy-disk"></i>
+                @T("Admin.Common.Save")
+            </button>
         </div>
     </div>
-    <section class="content">
-        <div class="container-fluid">
-            <div class="form-horizontal">
-                <div asp-validation-summary="All"></div>
-                <input type="hidden" asp-for="Id" />
-                <div class="cards-group">
-                    <div class="card card-default">
-                        <div class="card-body">
-                            @await Html.PartialAsync("~/Plugins/NopStation.Plugin.Misc.BookingSystem/Areas/Admin/Views/BookingSystem/_CreateOrUpdateProductConfig.cshtml", Model)
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+    @await Html.PartialAsync("~/Plugins/NopStation.Plugin.Misc.BookingSystem/Areas/Admin/Views/BookingSystem/_CreateOrUpdateProductConfig.cshtml", Model)
 </form>
